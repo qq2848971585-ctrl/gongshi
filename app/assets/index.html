@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1">
 <meta name="theme-color" content="#FBF7F2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#16120F" media="(prefers-color-scheme: dark)">
+<script>try{if(window.NativeNavBridge)document.documentElement.classList.add('native-nav');}catch(e){}</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="工时">
@@ -287,6 +288,7 @@ input,textarea,select{font:inherit;color:inherit}
   --lg-shadow:0 4px 24px rgba(0,0,0,.13);
   transition:transform .42s cubic-bezier(.22,.61,.36,1),opacity .3s var(--ease);
 }
+html.native-nav .tabbar{display:none!important}
 [data-theme="dark"] .tabbar{
   --lg-accent:#0091FF;--lg-ink:#F6F6F6;--lg-tint:18,18,18;--lg-tint-a:.52;
   --lg-rim:.22;--lg-shadow:0 4px 26px rgba(0,0,0,.58);
@@ -2050,7 +2052,7 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
   var KEY = 'gongshi.state.v1', TKEY = 'gongshi.theme', IDB = 'gongshi', MKEY = 'gongshi.member.v1';
   /* ===== 上架合规信息 ===== */
   var PRIVACY_KEY = 'gongshi.privacy.consent.v1';
-  var APP_VERSION = '5.23';
+  var APP_VERSION = '5.24';
   var APP_DEV_NAME = '个人开发者';
   var APP_CONTACT_EMAIL = '2856047180@qq.com';
   var APP_FILING_NO = '本应用为单机离线应用，无需备案';
@@ -3828,6 +3830,7 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
       if (mc) mc.classList.add('open');
     }
     runCountUps();
+    notifyNativeContent();
   }
 
   /* ---------------- 抽屉 ---------------- */
@@ -3838,6 +3841,7 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
     b.classList.add('on');
     s.classList.add('on');
     pushBack(true);
+    syncNativeNav();
     sheetSpring(s, s.offsetHeight, 0, 420);
   }
 
@@ -3851,8 +3855,10 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
       s.innerHTML = '';
       b.classList.remove('on');
       s.classList.remove('on');
+      syncNativeNav();
     });
     pushBack(false);
+    syncNativeNav();
   }
 
   /* 背景整体缩小到 0.92、加圆角、压暗 */
@@ -3864,6 +3870,7 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
     } else {
       document.body.classList.remove('pushed');
     }
+    syncNativeNav();
   }
 
   function sheetSpring(s, fromY, toY, dur, done) {
@@ -5117,6 +5124,7 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
     if (key === 'cal' && calMode === 'list') calMode = 'cal';
     render();
     if (!navHold) { try { Nav.setTab(key); } catch (e) { } }
+    notifyNativeTab(key);
   }
 
   function vtCleanup() {
@@ -5755,10 +5763,52 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
     if (typeof ime === 'number') st.setProperty('--sai', ime + 'px');
   };
   function syncNativeBars() {
+    var darkNow = document.documentElement.dataset.theme === 'dark';
     if (window.AndroidBridge && window.AndroidBridge.setDarkMode) {
-      try { window.AndroidBridge.setDarkMode(currentTheme() === 'dark'); } catch (e) { }
+      try { window.AndroidBridge.setDarkMode(darkNow); } catch (e) { }
+    }
+    if (window.NativeNavBridge && window.NativeNavBridge.onThemeChanged) {
+      try { window.NativeNavBridge.onThemeChanged(darkNow); } catch (e) { }
     }
   }
+
+  /* ---------------- 原生 Compose Liquid Glass 导航桥 ---------------- */
+  function notifyNativeContent() {
+    if (!window.NativeNavBridge) return;
+    try { if (window.NativeNavBridge.onContentChanged) window.NativeNavBridge.onContentChanged(); } catch (e) { }
+  }
+  function notifyNativeTab(key) {
+    if (!window.NativeNavBridge) return;
+    try { if (window.NativeNavBridge.onTabChanged) window.NativeNavBridge.onTabChanged(key); } catch (e) { }
+  }
+  function nativeNavVisible() {
+    if (!window.NativeNavBridge) return false;
+    try {
+      if (!privacyAccepted() || !state) return false;
+      var gate = document.getElementById('privacyGate');
+      if (gate && !gate.hidden) return false;
+      var sh = document.getElementById('sheet');
+      if (sh && sh.classList.contains('on')) return false;
+      if (document.body.classList.contains('pushed')) return false;
+    } catch (e) { }
+    return true;
+  }
+  function syncNativeNav() {
+    if (!window.NativeNavBridge) return;
+    try { if (window.NativeNavBridge.setVisible) window.NativeNavBridge.setVisible(nativeNavVisible()); } catch (e) { }
+  }
+  function notifyNativeReady() {
+    if (!window.NativeNavBridge) return;
+    try { document.documentElement.classList.add('native-nav'); } catch (e) { }
+    try { if (window.NativeNavBridge.onReady) window.NativeNavBridge.onReady(tab, document.documentElement.dataset.theme === 'dark'); } catch (e) { }
+    syncNativeNav();
+    notifyNativeContent();
+  }
+  window.__nativeNavSetTab = function (key) {
+    if (!key) return;
+    if (key === tab) { notifyNativeContent(); return; }
+    try { goTab(key); } catch (e) { }
+  };
 
   function syncThemeBtn() {
     var btn = document.getElementById('themebtn');
@@ -6161,6 +6211,18 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
     requestAnimationFrame(frame);
   }
 
+  (function () {
+    if (!window.NativeNavBridge || typeof MutationObserver !== 'function') return;
+    try {
+      var mo = new MutationObserver(function () { syncNativeNav(); });
+      mo.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+      var sh = document.getElementById('sheet');
+      if (sh) mo.observe(sh, { attributes: true, attributeFilter: ['class'] });
+      var gate = document.getElementById('privacyGate');
+      if (gate) mo.observe(gate, { attributes: true, attributeFilter: ['hidden'] });
+    } catch (e) { }
+  })();
+
   function boot() {
     try { localStorage.removeItem('gongshi.sync.v1'); } catch (e) { }   /* 清理旧版本遗留的本地配置 */
     document.documentElement.dataset.theme = currentTheme();   /* auto 解析成 dark/light */
@@ -6200,7 +6262,7 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
     var now = new Date();
     cal.y = (now.getFullYear() === +state.profile.year) ? now.getFullYear() : +state.profile.year;
     cal.m = now.getMonth() + 1;
-    Nav.mount();
+    if (!window.NativeNavBridge) Nav.mount();
     applyQuickAdds();
     syncJobChip();
     syncMemberChip();
@@ -6210,6 +6272,7 @@ html.splashing .ab-bg,html.splashing .tabbar,html.splashing .lg-glass,html.splas
     syncWidget();
     syncThemeBtn();
     syncNativeBars();
+    notifyNativeReady();
     runSplash();
     bindThemeBtn();
     bindPull();

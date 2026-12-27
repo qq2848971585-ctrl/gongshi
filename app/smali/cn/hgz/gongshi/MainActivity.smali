@@ -781,6 +781,15 @@
 
     invoke-virtual {p1}, Landroid/webkit/WebView;->requestApplyInsets()V
 
+    sget v0, Landroid/os/Build$VERSION;->SDK_INT:I
+
+    const/16 v1, 0x18
+
+    if-lt v0, v1, :cond_glass_skip
+
+    invoke-static {p0, p1}, Lcn/hgz/gongshi/glassnav/GlassNav;->install(Landroid/app/Activity;Landroid/webkit/WebView;)Z
+
+    :cond_glass_skip
     .line 113
     :try_start_1
     invoke-static {p0}, Lcn/hgz/gongshi/widget/RefreshReceiver;->scheduleMidnight(Landroid/content/Context;)V

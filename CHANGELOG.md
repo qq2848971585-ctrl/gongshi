@@ -1,5 +1,16 @@
 # 版本变更记录
 
+## 5.24（versionCode 60）
+
+- 底部导航栏升级为原生 Jetpack Compose Liquid Glass 实现（基于 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) 2.0.2：`io.github.kyant0:backdrop:2.0.2` + `io.github.kyant0:shapes:1.2.1`）
+  - Android 7.0+（API 24+）：透明 `ComposeView` 叠加在 WebView 上方，用 `webView.draw(canvas)` 抓取导航栏背后区域作为玻璃背板，实时折射/模糊；支持点击与拖动切换、主题同步
+  - Android 5.0–6.0（API 21–23）或原生初始化失败时自动回退原网页导航栏
+  - 与网页双向同步标签选中、主题与内容刷新；隐私弹窗、底部抽屉、二级页面（`body.pushed`）打开期间自动隐藏
+- 新增 `native-nav/` 原生源码与 `tests/test_native_nav.js` 自动化测试
+- APK 体积由约 232 KB 增至约 952 KB：新增 R8 压缩后的 Compose payload `classes2.dex`（约 1.34 MB）及 4 个 ABI 的 `libandroidx.graphics.path.so`（约 7–10 KB/ABI，64 位已按 16KB 对齐）
+- 保持既有权限、隐私政策、签名证书与所有业务功能不变；`targetSdk 35` / `minSdk 21`
+- 实机（小米 Android 17）从 5.23 覆盖安装验证通过：数据保留、导航栏显示/切换、抽屉隐藏与恢复、深浅主题同步、logcat 无异常
+
 ## 5.23（versionCode 59）
 
 - 升级 `targetSdkVersion` 到 35（Android 15），按小米《Android 15 应用适配指南》完成适配：
