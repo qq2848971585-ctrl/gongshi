@@ -488,7 +488,7 @@
 
     move-result v0
 
-    if-eqz v0, :cond_storage_ok
+    if-nez v0, :cond_storage_ok
 
     invoke-direct {p0}, Lcn/hgz/gongshi/MainActivity$Bridge;->requestStoragePermission()V
 
@@ -582,7 +582,7 @@
 
     move-result v0
 
-    if-eqz v0, :cond_storage_ok
+    if-nez v0, :cond_storage_ok
 
     invoke-direct {p0}, Lcn/hgz/gongshi/MainActivity$Bridge;->requestStoragePermission()V
 

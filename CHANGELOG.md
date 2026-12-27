@@ -1,5 +1,15 @@
 # 版本变更记录
 
+## 5.25（versionCode 61）
+
+- 修复「导出 JSON」「导出 CSV」在 5.23 / 5.24 失效的问题：
+  - 根因：`MainActivity$Bridge.saveFile` 与 `saveFileB64` 的权限判断分支写反，Android 10+ 存储就绪时反而进入申请权限分支并直接返回，只弹出「请允许存储权限，授权后请再次导出」而不保存文件
+  - 修复：两处条件改为 `if-nez`，仅在存储未就绪时申请权限，就绪时正常写入「下载」目录
+  - Excel 模板导出走独立原生接口，不受影响
+- 版本号 `5.25` / `versionCode 61`（后续 6.0 顺延为 `versionCode 62`）
+- 权限、隐私政策、签名证书、原生 Liquid Glass 导航栏与所有业务逻辑均未改动；APK 大小与 5.24 相同（974,018 字节）
+- 实机（小米 Android 17）从 5.24 覆盖安装验证：191 天工时与 2 笔发薪保留，「导出 JSON」成功写入 `Download/工时备份_2026-12-27.json`（19,636 字节，可正常解析），jsdom 测试全部通过
+
 ## 5.24（versionCode 60）
 
 - 底部导航栏升级为原生 Jetpack Compose Liquid Glass 实现（基于 [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) 2.0.2：`io.github.kyant0:backdrop:2.0.2` + `io.github.kyant0:shapes:1.2.1`）

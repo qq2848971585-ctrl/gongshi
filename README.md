@@ -4,7 +4,7 @@
 
 - 应用名称：工时
 - 包名：`cn.hgz.gongshi`
-- 当前版本：**5.24**（`versionCode 60`）
+- 当前版本：**5.25**（`versionCode 61`）
 - 系统要求：Android 5.0+（`minSdk 21`），`targetSdk 35`
   - Android 7.0+（API 24+）启用原生 Compose Liquid Glass 底部导航栏
   - Android 5.0–6.0（API 21–23）自动使用原网页底部导航栏
@@ -17,18 +17,18 @@
 ## 下载安装
 
 - **最新版本下载**：<https://github.com/qq2848971585-ctrl/gongshi/releases/latest>
-- 仓库内安装包：[`dist/gongshi-5.24.apk`](dist/gongshi-5.24.apk)
+- 仓库内安装包：[`dist/gongshi-5.25.apk`](dist/gongshi-5.25.apk)
 - 校验值见 [`dist/SHA256SUMS.txt`](dist/SHA256SUMS.txt)
 
 当前版本 APK 的 SHA-256：
 
 ```text
-571e23ba5993cfe9c7ff63a7fb8b3ee7ff8f01244ee667f28fa4cc927d7e68ec  gongshi-5.24.apk
+a068f69037ae7e48591f1e1672adefa72d76758308285314710d0ddf418c71de  gongshi-5.25.apk
 ```
 
 ### 安装提示
 
-- 从 5.20 起使用同一张发布证书签名，5.20 / 5.21 / 5.22 / 5.23 / 5.24 之间可以直接覆盖安装，不会丢数据。
+- 从 5.20 起使用同一张发布证书签名，5.20 / 5.21 / 5.22 / 5.23 / 5.24 / 5.25 之间可以直接覆盖安装，不会丢数据。
 - 如果你手机上是更早的 5.19 或来自其他渠道的版本（签名不同），请先备份数据，卸载旧版后再安装本仓库的 APK。
 - 本仓库**不包含签名 keystore**。其他自行编译的 APK 签名不同，不能覆盖安装官方发布包。
 
@@ -97,7 +97,8 @@ native-nav/                  # 原生 Compose Liquid Glass 导航栏（Gradle �
 tests/                       # jsdom 自动化测试（隐私合规、原生导航桥）
 dist/
 ├── gongshi-5.23.apk
-├── gongshi-5.24.apk         # 当前版本已签名发布包（与 Releases 资产一致）
+├── gongshi-5.24.apk
+├── gongshi-5.25.apk         # 当前版本已签名发布包（与 Releases 资产一致）
 └── SHA256SUMS.txt
 docs/
 └── privacy-policy.html      # 公开版隐私政策

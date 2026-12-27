@@ -103,7 +103,7 @@ sha256sum gongshi-signed.apk
 cd tests
 npm install
 # 默认读取 ../app/assets/index.html；如需针对最终 APK 测试，可先解压覆盖：
-# unzip -p ../dist/gongshi-5.24.apk assets/index.html > index_from_apk.html
+# unzip -p ../dist/gongshi-5.25.apk assets/index.html > index_from_apk.html
 node test_native_nav.js
 node test2.js
 node test_nostorage.js
