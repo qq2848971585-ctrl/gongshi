@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">工时</string>
+    <string name="sc_add_long">记今天的工时</string>
+    <string name="sc_add_short">记工时</string>
+    <string name="sc_wage_long">看工资与待发</string>
+    <string name="sc_wage_short">看工资</string>
+    <string name="widget_desc">一眼看到今天记了几个小时，点胶囊就能直接记</string>
+    <string name="widget_empty">打开 App 开始记录</string>
+    <string name="widget_label_large">工时 · 4×4</string>
+    <string name="widget_label_medium">工时 · 4×2</string>
+    <string name="widget_label_small">工时 · 2×2</string>
+    <string name="widget_today">今 日</string>
+</resources>

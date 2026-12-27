@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="chip0" />
+    <item type="id" name="chip1" />
+    <item type="id" name="chip2" />
+    <item type="id" name="chip3" />
+    <item type="id" name="chip4" />
+    <item type="id" name="chip5" />
+    <item type="id" name="label" />
+    <item type="id" name="pill_input" />
+    <item type="id" name="prog" />
+    <item type="id" name="qi_c0" />
+    <item type="id" name="qi_c1" />
+    <item type="id" name="qi_c2" />
+    <item type="id" name="qi_c3" />
+    <item type="id" name="qi_c4" />
+    <item type="id" name="qi_c5" />
+    <item type="id" name="qi_cancel" />
+    <item type="id" name="qi_display" />
+    <item type="id" name="qi_expr" />
+    <item type="id" name="qi_k0" />
+    <item type="id" name="qi_k1" />
+    <item type="id" name="qi_k2" />
+    <item type="id" name="qi_k3" />
+    <item type="id" name="qi_k4" />
+    <item type="id" name="qi_k5" />
+    <item type="id" name="qi_k6" />
+    <item type="id" name="qi_k7" />
+    <item type="id" name="qi_k8" />
+    <item type="id" name="qi_k9" />
+    <item type="id" name="qi_kclear" />
+    <item type="id" name="qi_kdel" />
+    <item type="id" name="qi_kdot" />
+    <item type="id" name="qi_kminus" />
+    <item type="id" name="qi_kplus" />
+    <item type="id" name="qi_note" />
+    <item type="id" name="qi_save" />
+    <item type="id" name="qi_title" />
+    <item type="id" name="ring" />
+    <item type="id" name="set11" />
+    <item type="id" name="set8" />
+    <item type="id" name="sub" />
+    <item type="id" name="today" />
+    <item type="id" name="unit" />
+    <item type="id" name="wroot" />
+</resources>
