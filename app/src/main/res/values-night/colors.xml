@@ -1,13 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="w_accent">#fdba74</color>
-    <color name="w_accent_ink">#fdba74</color>
-    <color name="w_bg">#16120f</color>
-    <color name="w_border">#332921</color>
-    <color name="w_dim">#a8a29e</color>
-    <color name="w_fg">#f5efe9</color>
-    <color name="w_on_accent">#221b16</color>
-    <color name="w_soft">#3a2718</color>
-    <color name="w_surface">#2a211b</color>
-    <color name="w_track">#3a302a</color>
+    <color name="w_bg_top">#241D17</color>
+    <color name="w_bg_bottom">#1A1512</color>
+    <color name="w_bg">#16120F</color>
+    <color name="w_border">#3A302E</color>
+    <color name="w_dim">#A8A29E</color>
+    <color name="w_fg">#F5EFE9</color>
+    <color name="w_surface">#2A211B</color>
+    <color name="w_track">#3A302A</color>
+
+    <color name="w_accent">#FDBA74</color>
+    <color name="w_accent_ink">#FDBA74</color>
+    <color name="w_soft">#3A2718</color>
+    <color name="w_on_accent">#1A1613</color>
+
+    <color name="w_accent_amber">#FDBA74</color>
+    <color name="w_ink_amber">#FDBA74</color>
+    <color name="w_soft_amber">#3A2718</color>
+    <color name="w_on_amber">#1A1613</color>
+    <color name="w_accent_rose">#FDA4AF</color>
+    <color name="w_ink_rose">#FDA4AF</color>
+    <color name="w_soft_rose">#3B1B23</color>
+    <color name="w_on_rose">#1A1613</color>
+    <color name="w_accent_teal">#5EEAD4</color>
+    <color name="w_ink_teal">#5EEAD4</color>
+    <color name="w_soft_teal">#0F2E2B</color>
+    <color name="w_on_teal">#1A1613</color>
+    <color name="w_accent_indigo">#A5B4FC</color>
+    <color name="w_ink_indigo">#A5B4FC</color>
+    <color name="w_soft_indigo">#1E1B3A</color>
+    <color name="w_on_indigo">#1A1613</color>
+    <color name="w_accent_graphite">#D6D3D1</color>
+    <color name="w_ink_graphite">#D6D3D1</color>
+    <color name="w_soft_graphite">#2A2725</color>
+    <color name="w_on_graphite">#1A1613</color>
 </resources>

@@ -113,6 +113,7 @@ class ExprWidgetStoreTest {
             R.layout.widget_min to intArrayOf(R.id.today, R.id.unit),
             R.layout.widget_small to intArrayOf(R.id.today, R.id.unit, R.id.set8, R.id.set11),
             R.layout.widget_medium to intArrayOf(R.id.today, R.id.unit, R.id.sub, R.id.prog, R.id.chip0, R.id.chip5),
+            R.layout.widget_medium_tall to intArrayOf(R.id.today, R.id.unit, R.id.sub, R.id.ring, R.id.prog, R.id.pill_input, R.id.chip0, R.id.chip5),
             R.layout.widget_large to intArrayOf(R.id.today, R.id.unit, R.id.sub, R.id.ring, R.id.pill_input, R.id.chip0, R.id.chip5),
             R.layout.quick_input to intArrayOf(R.id.qi_display, R.id.qi_save, R.id.qi_kplus, R.id.qi_c0),
         )

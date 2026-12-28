@@ -9,6 +9,7 @@
     <string name="widget_empty">打开 App 开始记录</string>
     <string name="widget_label_large">工时 · 4×4</string>
     <string name="widget_label_medium">工时 · 4×2</string>
+    <string name="widget_label_tall">工时 · 4×3</string>
     <string name="widget_label_small">工时 · 2×2</string>
     <string name="widget_today">今 日</string>
 </resources>

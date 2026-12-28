@@ -20,9 +20,16 @@ object RingRenderer {
         canvas.drawColor(0)
 
         val track = if (dark) 0xFF3A302A.toInt() else 0xFFE8E0D6.toInt()
-        val accent = if (dark) 0xFFFDBA74.toInt() else 0xFFF97316.toInt()
         val fg = if (dark) 0xFFF5EFE9.toInt() else 0xFF1C1917.toInt()
         val dim = if (dark) 0xFFA8A29E.toInt() else 0xFF6E6862.toInt()
+        val accentId = snapshot?.optString("accent", "amber") ?: "amber"
+        val accent = when (accentId) {
+            "rose" -> if (dark) 0xFFFDA4AF.toInt() else 0xFFF43F5E.toInt()
+            "teal" -> if (dark) 0xFF5EEAD4.toInt() else 0xFF14B8A6.toInt()
+            "indigo" -> if (dark) 0xFFA5B4FC.toInt() else 0xFF6366F1.toInt()
+            "graphite" -> if (dark) 0xFFD6D3D1.toInt() else 0xFF57534E.toInt()
+            else -> if (dark) 0xFFFDBA74.toInt() else 0xFFF97316.toInt()
+        }
 
         val fSize = size.toFloat()
         val strokeW = 0.072f * fSize

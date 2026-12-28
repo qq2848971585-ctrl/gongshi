@@ -1,14 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="splash_bg">#141010</color>
-    <color name="w_accent">#f97316</color>
-    <color name="w_accent_ink">#c2410c</color>
-    <color name="w_bg">#fbf7f2</color>
-    <color name="w_border">#ede4da</color>
-    <color name="w_dim">#6e6862</color>
-    <color name="w_fg">#1c1917</color>
-    <color name="w_on_accent">#ffffff</color>
-    <color name="w_soft">#fff1e6</color>
-    <color name="w_surface">#f0e9e0</color>
-    <color name="w_track">#e8e0d6</color>
+
+    <!-- 小部件：随系统深浅 + 应用主题色 -->
+    <color name="w_bg_top">#FFFFFF</color>
+    <color name="w_bg_bottom">#F8F4EF</color>
+    <color name="w_bg">#FBF7F2</color>
+    <color name="w_border">#EDE4DA</color>
+    <color name="w_dim">#6E6862</color>
+    <color name="w_fg">#1C1917</color>
+    <color name="w_surface">#F0E9E0</color>
+    <color name="w_track">#E8E0D6</color>
+
+    <color name="w_accent">#F97316</color>
+    <color name="w_accent_ink">#C2410C</color>
+    <color name="w_soft">#FFF1E6</color>
+    <color name="w_on_accent">#FFFFFF</color>
+
+    <color name="w_accent_amber">#F97316</color>
+    <color name="w_ink_amber">#C2410C</color>
+    <color name="w_soft_amber">#FFF1E6</color>
+    <color name="w_on_amber">#FFFFFF</color>
+    <color name="w_accent_rose">#F43F5E</color>
+    <color name="w_ink_rose">#BE123C</color>
+    <color name="w_soft_rose">#FFE4E9</color>
+    <color name="w_on_rose">#FFFFFF</color>
+    <color name="w_accent_teal">#14B8A6</color>
+    <color name="w_ink_teal">#0F766E</color>
+    <color name="w_soft_teal">#D7F5F1</color>
+    <color name="w_on_teal">#FFFFFF</color>
+    <color name="w_accent_indigo">#6366F1</color>
+    <color name="w_ink_indigo">#4338CA</color>
+    <color name="w_soft_indigo">#E6E7FE</color>
+    <color name="w_on_indigo">#FFFFFF</color>
+    <color name="w_accent_graphite">#57534E</color>
+    <color name="w_ink_graphite">#292524</color>
+    <color name="w_soft_graphite">#EFEDEA</color>
+    <color name="w_on_graphite">#FFFFFF</color>
 </resources>

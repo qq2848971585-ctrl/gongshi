@@ -53,6 +53,7 @@ import cn.hgz.gongshi.engine.Member
 import cn.hgz.gongshi.widget.RemindService
 import cn.hgz.gongshi.widget.WidgetLarge
 import cn.hgz.gongshi.widget.WidgetMedium
+import cn.hgz.gongshi.widget.WidgetTall
 import cn.hgz.gongshi.widget.WidgetSmall
 
 @Composable
@@ -492,6 +493,7 @@ fun MeScreen(vm: AppViewModel) {
                     listOf(
                         Triple("2×2 小部件", WidgetSmall::class.java, "今日工时 + 8 / 11 快捷"),
                         Triple("4×2 小部件", WidgetMedium::class.java, "今日工时 + 月度进度 + 6 个快捷小时"),
+                        Triple("4×3 小部件", WidgetTall::class.java, "今日工时 + 全年环形 + 月度进度 + 输入…"),
                         Triple("4×4 小部件", WidgetLarge::class.java, "全年环形图 + 输入… + 6 个快捷小时"),
                     ).forEach { (label, cls, desc) ->
                         Column(
