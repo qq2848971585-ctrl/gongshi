@@ -5,11 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,8 +44,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -137,11 +135,14 @@ fun GsAnnotatedText(
 val LocalRiseTrigger = compositionLocalOf { 2 }
 
 @Composable
-fun rememberRise(index: Int): Float {
+fun riseModifier(
+    index: Int,
+    pressScale: State<Float>? = null,
+    tilt: Boolean = false,
+    maxDeg: Float = 5f,
+): Modifier {
     val trigger = LocalRiseTrigger.current
     val anim = remember { Animatable(0f) }
-    // A card composed while the splash is waiting records -2 and only starts when the curtain begins.
-    // Once started, later trigger changes (e.g. 1 -> 2 when splash is removed) never restart it.
     var effective by remember { mutableIntStateOf(if (trigger >= 0) trigger else -2) }
     LaunchedEffect(trigger) {
         if (effective == -2 && trigger >= 0) effective = trigger
@@ -164,62 +165,65 @@ fun rememberRise(index: Int): Float {
             }
         }
     }
-    return anim.value
-}
 
-@Composable
-fun riseModifier(index: Int): Modifier {
-    val v = rememberRise(index)
-    return Modifier.graphicsLayer {
-        alpha = v
-        translationY = (1f - v) * 18.dp.toPx()
-    }
-}
-
-@Composable
-fun Modifier.gsTilt(maxDeg: Float = 5f): Modifier {
-    var rx by remember { mutableFloatStateOf(0f) }
-    var ry by remember { mutableFloatStateOf(0f) }
-    var pressed by remember { mutableStateOf(false) }
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 1.012f else 1f,
-        animationSpec = tween(140),
-        label = "tiltScale",
-    )
-    var w by remember { mutableFloatStateOf(1f) }
-    var h by remember { mutableFloatStateOf(1f) }
-    return this
-        .onGloballyPositioned {
-            w = it.size.width.coerceAtLeast(1).toFloat()
-            h = it.size.height.coerceAtLeast(1).toFloat()
-        }
-        .pointerInput(maxDeg) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                pressed = true
-                rx = ((0.5f - down.position.y / h) * 2f * maxDeg)
-                ry = ((down.position.x / w - 0.5f) * 2f * maxDeg)
-                var pointerId = down.id
-                while (true) {
-                    val ev = awaitPointerEvent()
-                    val ch = ev.changes.firstOrNull { it.id == pointerId } ?: break
-                    if (!ch.pressed) break
-                    rx = ((0.5f - ch.position.y / h) * 2f * maxDeg)
-                    ry = ((ch.position.x / w - 0.5f) * 2f * maxDeg)
-                }
-                pressed = false
-                rx = 0f
-                ry = 0f
+    var tiltModifier: Modifier = Modifier
+    if (tilt) {
+        val rx = remember { mutableFloatStateOf(0f) }
+        val ry = remember { mutableFloatStateOf(0f) }
+        val tiltPressed = remember { mutableStateOf(false) }
+        val tiltScaleState = animateFloatAsState(
+            targetValue = if (tiltPressed.value) 1.012f else 1f,
+            animationSpec = tween(140),
+            label = "tiltScale",
+        )
+        val w = remember { mutableFloatStateOf(1f) }
+        val h = remember { mutableFloatStateOf(1f) }
+        tiltModifier = Modifier
+            .onGloballyPositioned {
+                w.floatValue = it.size.width.coerceAtLeast(1).toFloat()
+                h.floatValue = it.size.height.coerceAtLeast(1).toFloat()
             }
-        }
-        .graphicsLayer {
-            rotationX = rx
-            rotationY = ry
-            scaleX = pressScale
-            scaleY = pressScale
+            .pointerInput(maxDeg) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    tiltPressed.value = true
+                    rx.floatValue = (0.5f - down.position.y / h.floatValue) * 2f * maxDeg
+                    ry.floatValue = (down.position.x / w.floatValue - 0.5f) * 2f * maxDeg
+                    val pointerId = down.id
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        val ch = ev.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!ch.pressed) break
+                        rx.floatValue = (0.5f - ch.position.y / h.floatValue) * 2f * maxDeg
+                        ry.floatValue = (ch.position.x / w.floatValue - 0.5f) * 2f * maxDeg
+                    }
+                    tiltPressed.value = false
+                    rx.floatValue = 0f
+                    ry.floatValue = 0f
+                }
+            }
+        // The tilt + press-scale + rise animation share this single graphicsLayer; values are read only in layer.
+        return tiltModifier.graphicsLayer {
+            val v = anim.value
+            alpha = v
+            translationY = (1f - v) * 18.dp.toPx()
+            val sc = (pressScale?.value ?: 1f) * tiltScaleState.value
+            scaleX = sc
+            scaleY = sc
+            rotationX = rx.floatValue
+            rotationY = ry.floatValue
             cameraDistance = 16f * density
         }
+    }
+
+    return Modifier.graphicsLayer {
+        val v = anim.value
+        alpha = v
+        translationY = (1f - v) * 18.dp.toPx()
+        val sc = pressScale?.value ?: 1f
+        scaleX = sc
+        scaleY = sc
+    }
 }
 
 @Composable
@@ -234,7 +238,7 @@ fun GsCard(
     val c = gsColors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (onClick != null && pressed) 0.985f else 1f,
         animationSpec = tween(120),
         label = "cardPress",
@@ -242,12 +246,7 @@ fun GsCard(
     var base: Modifier = modifier
         .fillMaxWidth()
         .padding(bottom = 14.dp)
-        .then(riseModifier(staggerIndex))
-        .gsTilt()
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+        .then(riseModifier(staggerIndex, pressScale = scaleState, tilt = true, maxDeg = 5f))
         .shadow(
             elevation = if (c.isDark) 4.dp else 8.dp,
             shape = shape,
@@ -744,7 +743,26 @@ fun PullRefreshBox(
             }
         }
     }
-    val progress = (state.pull / threshold).coerceIn(0f, 1f)
+    val progressState = remember(threshold) {
+        derivedStateOf { (state.pull / threshold).coerceIn(0f, 1f) }
+    }
+    val readyState = remember(threshold) {
+        derivedStateOf { state.pull >= threshold }
+    }
+    val visibleState = remember {
+        derivedStateOf { state.pull > 1f || state.refreshing }
+    }
+    val spin = remember { Animatable(0f) }
+    LaunchedEffect(state.refreshing) {
+        if (state.refreshing) {
+            while (true) {
+                spin.snapTo(0f)
+                spin.animateTo(360f, tween(750, easing = LinearEasing))
+            }
+        } else {
+            spin.snapTo(0f)
+        }
+    }
     Box(modifier = modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().nestedScroll(connection)) {
             Box(
@@ -755,14 +773,8 @@ fun PullRefreshBox(
                 content()
             }
         }
-        val spin by rememberInfiniteTransition(label = "pullSpin").animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(750, easing = LinearEasing), RepeatMode.Restart),
-            label = "pullAngle",
-        )
         AnimatedVisibility(
-            visible = state.pull > 1f || state.refreshing,
+            visible = visibleState.value,
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 4.dp),
             enter = fadeIn(tween(120)),
             exit = fadeOut(tween(180)),
@@ -781,11 +793,11 @@ fun PullRefreshBox(
                     size = 15.sp,
                     color = c.accentInk,
                     modifier = Modifier.graphicsLayer {
-                        rotationZ = if (state.refreshing) spin else progress * 220f
+                        rotationZ = if (state.refreshing) spin.value else progressState.value * 220f
                     },
                 )
                 GsText(
-                    if (state.refreshing) "刷新中…" else if (progress >= 1f) "松开刷新" else "下拉刷新",
+                    if (state.refreshing) "刷新中…" else if (readyState.value) "松开刷新" else "下拉刷新",
                     size = 12.sp,
                     color = c.fgDim,
                     weight = FontWeight.Medium,

@@ -2,6 +2,7 @@ package cn.hgz.gongshi.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
@@ -142,5 +143,6 @@ val gsColors: GsColors
 
 @Composable
 fun GsThemeProvider(dark: Boolean, accent: String, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalGsColors provides buildGsColors(dark, accent), content = content)
+    val colors = remember(dark, accent) { buildGsColors(dark, accent) }
+    CompositionLocalProvider(LocalGsColors provides colors, content = content)
 }

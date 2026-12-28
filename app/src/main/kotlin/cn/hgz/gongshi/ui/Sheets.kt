@@ -419,18 +419,25 @@ private fun ProfileSheet(vm: AppViewModel) {
 
 @Composable
 private fun MembersSheet(vm: AppViewModel) {
-    val w = vm.work
+    val data = vm.data
+    val w = data.work
     val y = w.profile.year
     val activeId = w.activeMember()?.id
-    SheetTitle("成员", "一台手机记几个人的账，各人的单位、时薪、目标都分开")
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        w.members.forEach { m ->
+    val stats = remember(data, y) {
+        w.members.associate { m ->
             var h = 0.0
             var n = 0
             m.jobs.forEach { j ->
                 h += Engine.yearStats(j, y).hours
                 n += j.days.size
             }
+            m.id to (h to n)
+        }
+    }
+    SheetTitle("成员", "一台手机记几个人的账，各人的单位、时薪、目标都分开")
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        w.members.forEach { m ->
+            val (h, n) = stats[m.id] ?: (0.0 to 0)
             JobRow(
                 color = parseHexColor(m.color),
                 title = m.name,
@@ -492,14 +499,16 @@ private fun MemberEditSheet(vm: AppViewModel, id: String) {
 
 @Composable
 private fun JobsSheet(vm: AppViewModel) {
-    val w = vm.work
+    val data = vm.data
+    val w = data.work
     val y = w.profile.year
-    val list = Engine.jobs(w)
+    val list = remember(data) { Engine.jobs(w) }
+    val stats = remember(data, y) { list.associate { it.id to Engine.yearStats(it, y) } }
     val active = w.meta.activeJob ?: list.firstOrNull()?.id
     SheetTitle("工作单位", "每个单位各自记工时、各自算时薪，互不影响")
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         list.forEach { j ->
-            val ys = Engine.yearStats(j, y)
+            val ys = stats[j.id] ?: Engine.yearStats(j, y)
             JobRow(
                 color = parseHexColor(j.color),
                 title = j.name,
@@ -701,10 +710,11 @@ private fun NumberPad(
 
 @Composable
 private fun KeypadSheet(vm: AppViewModel, date: String) {
-    val ledger = Engine.viewOf(vm.work)
-    val cur = Engine.hoursOf(ledger, date)
+    val data = vm.data
+    val ledger = remember(data) { Engine.viewOf(vm.work) }
+    val cur = remember(data, date) { Engine.hoursOf(ledger, date) }
     var kd by remember { mutableStateOf(if (cur > 0) Engine.hoursShort(cur) else "") }
-    val d = Engine.ymd(date)
+    val d = remember(date) { Engine.ymd(date) }
     SheetTitle("${d.second} 月 ${d.third} 日 · ${Engine.weekdayCN(date)}", "今天干了几小时？直接输数字")
     KeypadDisplay(kd)
     Spacer(Modifier.height(12.dp))
@@ -722,11 +732,12 @@ private fun KeypadSheet(vm: AppViewModel, date: String) {
 
 @Composable
 private fun QuickFillSheet(vm: AppViewModel, date: String) {
-    val ledger = Engine.viewOf(vm.work)
-    val cur = Engine.hoursOf(ledger, date)
+    val data = vm.data
+    val ledger = remember(data) { Engine.viewOf(vm.work) }
+    val cur = remember(data, date) { Engine.hoursOf(ledger, date) }
     var kd by remember { mutableStateOf(if (cur > 0) Engine.hoursShort(cur) else "") }
     var fresh by remember { mutableStateOf(cur > 0) }
-    val d = Engine.ymd(date)
+    val d = remember(date) { Engine.ymd(date) }
     SheetTitle("${d.second}/${d.third} ${Engine.weekdayCN(date)} · 快填")
     KeypadDisplay(kd)
     Spacer(Modifier.height(10.dp))
@@ -757,11 +768,12 @@ private fun QuickFillSheet(vm: AppViewModel, date: String) {
 @Composable
 private fun DayEditSheet(vm: AppViewModel, date: String) {
     val c = gsColors
-    val ledger = Engine.viewOf(vm.work)
-    val rec = ledger.days[date]
+    val data = vm.data
+    val ledger = remember(data) { Engine.viewOf(vm.work) }
+    val rec = remember(data, date) { ledger.days[date] }
     var hours by remember { mutableStateOf(Engine.sanitize(Engine.hoursOf(ledger, date))) }
     var note by remember { mutableStateOf(rec?.note ?: "") }
-    val costs = remember(date) {
+    val costs = remember(data, date) {
         mutableStateMapOf<String, String>().also { map ->
             val src = Engine.costOf(ledger, date)
             COST_NAMES.forEach { tag ->
@@ -770,8 +782,8 @@ private fun DayEditSheet(vm: AppViewModel, date: String) {
             }
         }
     }
-    val d = Engine.ymd(date)
-    val rate = Engine.rateFor(ledger, date)
+    val d = remember(date) { Engine.ymd(date) }
+    val rate = remember(data, date) { Engine.rateFor(ledger, date) }
     val cen = round(hours * 2) * round(rate * 100) / 2
 
     Column(Modifier.fillMaxWidth()) {
@@ -965,7 +977,8 @@ private fun floor2(v: Double): Double = kotlin.math.floor(v * 100.0 + 0.5) / 100
 
 @Composable
 private fun RatesSheet(vm: AppViewModel) {
-    val ledger = Engine.viewOf(vm.work)
+    val data = vm.data
+    val ledger = remember(data) { Engine.viewOf(vm.work) }
     val rows = remember {
         mutableStateListOf<Pair<String, String>>().also { list ->
             ledger.rates.forEach { r -> list.add(r.effectiveFrom to plainNum(r.rate)) }

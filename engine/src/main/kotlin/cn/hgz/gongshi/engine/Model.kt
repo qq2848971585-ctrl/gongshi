@@ -148,6 +148,65 @@ data class WorkState(
     }
 }
 
+/** Fast in-memory snapshot for background persistence/widget sync without JSON round-trips on the main thread. */
+fun WorkState.deepCopy(): WorkState {
+    val copiedMembers = ArrayList<Member>(members.size)
+    for (m in members) {
+        val copiedJobs = ArrayList<Job>(m.jobs.size)
+        for (j in m.jobs) {
+            val copiedRates = ArrayList<Rate>(j.rates.size)
+            for (r in j.rates) copiedRates.add(r.copy())
+            val copiedDays = LinkedHashMap<String, DayRecord>(j.days.size.coerceAtLeast(1) * 2)
+            for ((k, d) in j.days) {
+                copiedDays[k] = d.copy(
+                    costs = d.costs?.let { LinkedHashMap(it) },
+                    tags = d.tags?.toList(),
+                )
+            }
+            val copiedPayouts = ArrayList<Payout>(j.payouts.size)
+            for (p in j.payouts) copiedPayouts.add(p.copy())
+            val copiedDeductions = ArrayList<Deduction>(j.deductions.size)
+            for (d in j.deductions) copiedDeductions.add(d.copy())
+            copiedJobs.add(
+                Job(
+                    id = j.id,
+                    name = j.name,
+                    color = j.color,
+                    rates = copiedRates,
+                    days = copiedDays,
+                    payouts = copiedPayouts,
+                    deductions = copiedDeductions,
+                )
+            )
+        }
+        copiedMembers.add(
+            Member(
+                id = m.id,
+                name = m.name,
+                color = m.color,
+                goal = m.goal?.let { Goal(type = it.type, value = it.value, month = it.month) },
+                jobs = copiedJobs,
+            )
+        )
+    }
+    val srcMeta = meta
+    val copiedMeta = Meta(
+        activeMember = srcMeta.activeMember,
+        activeJob = srcMeta.activeJob,
+        createdAt = srcMeta.createdAt,
+        updatedAt = srcMeta.updatedAt,
+        accent = srcMeta.accent,
+        remind = srcMeta.remind?.let { Remind(enabled = it.enabled, gapDays = it.gapDays) },
+        extra = LinkedHashMap(srcMeta.extra),
+    )
+    return WorkState(
+        v = v,
+        profile = Profile(year = profile.year),
+        members = copiedMembers,
+        meta = copiedMeta,
+    )
+}
+
 fun defaultJob(id: String = "j1", name: String = "工作"): Job =
     Job(id = id, name = name, color = JCOLORS[0])
 

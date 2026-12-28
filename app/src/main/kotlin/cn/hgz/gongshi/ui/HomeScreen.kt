@@ -47,26 +47,27 @@ import kotlin.math.round
 
 @Composable
 fun HomeScreen(vm: AppViewModel) {
-    val w = vm.work
+    val data = vm.data
+    val w = data.work
     val c = gsColors
     val member = w.activeMember()
     val y = w.profile.year
-    val ledger = Engine.viewOf(w)
     val now = LocalDate.now()
     val m = now.monthValue
     val inYear = now.year == y
     val ym = if (inYear) m else 12
-    val ms = Engine.monthStats(ledger, y, ym)
-    val ys = Engine.yearStats(ledger, y)
-    val t = Engine.today(now)
-    val th = Engine.hoursOf(ledger, t)
-    val rate = Engine.rateFor(ledger, t)
-    val wage = round(th * 2) * round(rate * 100) / 2
+    val ledger = remember(data) { Engine.viewOf(w) }
+    val ms = remember(data, y, ym) { Engine.monthStats(ledger, y, ym) }
+    val ys = remember(data, y) { Engine.yearStats(ledger, y) }
+    val t = remember(now) { Engine.today(now) }
+    val th = remember(data, t) { Engine.hoursOf(ledger, t) }
+    val rate = remember(data, t) { Engine.rateFor(ledger, t) }
+    val wage = remember(th, rate) { round(th * 2) * round(rate * 100) / 2 }
     val d = Engine.ymd(t)
     val all = w.isAllJobs()
     val goal = goalOf(member, y, ym)
     val gp = goalProgress(goal, ms.hours, ms.cents)
-    val f = forecastFor(ledger, now)
+    val f = remember(data, now) { forecastFor(ledger, now) }
     val goalDone = gp?.done == true
     val ringPulse = remember { Animatable(1f) }
     LaunchedEffect(goalDone) {

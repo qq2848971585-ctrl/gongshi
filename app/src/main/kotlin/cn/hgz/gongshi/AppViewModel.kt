@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import android.content.res.Configuration
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +35,7 @@ import cn.hgz.gongshi.engine.Remind
 import cn.hgz.gongshi.engine.WorkState
 import cn.hgz.gongshi.engine.defaultJob
 import cn.hgz.gongshi.engine.defaultState
+import cn.hgz.gongshi.engine.deepCopy
 import cn.hgz.gongshi.widget.RemindService
 import cn.hgz.gongshi.widget.WidgetProvider
 import cn.hgz.gongshi.widget.WidgetStore
@@ -85,11 +87,13 @@ sealed interface Sheet {
     data object Filing : Sheet
 }
 
+@Stable
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("gongshi_settings", Context.MODE_PRIVATE)
     private val repository = LedgerRepository(GongshiDatabase.get(application))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val saveMutex = Mutex()
+    private val widgetMutex = Mutex()
 
     var loaded by mutableStateOf(false)
         private set
@@ -101,7 +105,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var pendingRoute by mutableStateOf<String?>(null)
     private var rev = 0L
-    private var lastCommittedRaw: String = ""
+    private var lastCommittedState: WorkState? = null
     private var lastHasData: Boolean = false
     private val backupFile = File(application.filesDir, "last_backup.json")
     private val appCtx: Context get() = getApplication<Application>().applicationContext
@@ -132,6 +136,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val work: WorkState get() = data.work
 
     private var toastJob: CoroutineJob? = null
+    private var widgetJob: CoroutineJob? = null
 
     init {
         accent = prefs.getString("accent", "amber")?.takeIf { it in ACCENT_IDS } ?: "amber"
@@ -151,12 +156,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             data = AppData(st, ++rev)
             calYear = LocalDate.now().year
             calMonth = LocalDate.now().monthValue
-            lastCommittedRaw = Backup.export(st)
+            lastCommittedState = st.deepCopy()
             lastHasData = dataWeight(st) > 0
             migrationRequired = LegacyMigration.needsMigration(appCtx)
             loaded = true
             if (loadedState == null) {
-                val snapshot = snapshotOf(st)
+                val snapshot = st.deepCopy()
                 scope.launch(Dispatchers.IO) {
                     saveMutex.withLock { runCatching { repository.saveState(snapshot) } }
                 }
@@ -178,28 +183,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         scope.cancel()
     }
 
-    private fun snapshotOf(st: WorkState): WorkState =
-        runCatching { Backup.parseBackup(Backup.export(st)) }.getOrElse { st }
+    private fun snapshotOf(st: WorkState): WorkState = st.deepCopy()
 
     private fun commit() {
         val w = work
         w.meta.updatedAt = Instant.now().toString()
-        val raw = Backup.export(w)
-        if (lastHasData && lastCommittedRaw.isNotEmpty() && lastCommittedRaw != raw) {
-            runCatching { backupFile.writeText(lastCommittedRaw) }
-        }
-        val snapshot = runCatching { Backup.parseBackup(raw) }.getOrElse { w }
-        lastCommittedRaw = raw
+        val prev = lastCommittedState
+        val prevHasData = lastHasData
+        val frozen = w.deepCopy()
+        lastCommittedState = frozen
         lastHasData = dataWeight(w) > 0
         data = AppData(w, ++rev)
+        // JSON export/backup write, Room persistence and widget snapshot/broadcasts all run off the main thread.
         scope.launch {
             saveMutex.withLock {
                 withContext(Dispatchers.IO) {
-                    runCatching { repository.saveState(snapshot) }
+                    if (prev != null && prevHasData) {
+                        runCatching { backupFile.writeText(Backup.export(prev)) }
+                    }
+                    runCatching { repository.saveState(frozen) }
                 }
             }
         }
-        syncWidgetSnapshot()
+        syncWidgetSnapshot(frozen)
     }
 
     private fun recompute() {
@@ -817,12 +823,26 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun syncWidgetSnapshot() {
-        if (!loaded && lastCommittedRaw.isEmpty()) return
-        try {
-            val json = WidgetStore.buildSnapshotJson(work, accent, systemDarkForWidget())
-            WidgetStore.putSnapshot(appCtx, json)
-            WidgetProvider.refreshAll(appCtx)
-        } catch (_: Throwable) {}
+        syncWidgetSnapshot(work.deepCopy())
+    }
+
+    private fun syncWidgetSnapshot(state: WorkState) {
+        if (!loaded && lastCommittedState == null) return
+        val accentNow = accent
+        val darkNow = systemDarkForWidget()
+        // Coalesce bursts of commits into the latest snapshot, without blocking UI frames on JSON/binder work.
+        widgetJob?.cancel()
+        widgetJob = scope.launch {
+            widgetMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    try {
+                        val json = WidgetStore.buildSnapshotJson(state, accentNow, darkNow)
+                        WidgetStore.putSnapshot(appCtx, json)
+                        WidgetProvider.refreshAll(appCtx)
+                    } catch (_: Throwable) {}
+                }
+            }
+        }
     }
 
     private fun applyPendingWidgetAdds(): Int {
@@ -870,7 +890,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!loaded) return
         if (privacyAccepted && !migrationRequired) {
             applyPendingWidgetAdds()
-            WidgetProvider.refreshAll(appCtx)
+            scope.launch(Dispatchers.IO) {
+                runCatching { WidgetProvider.refreshAll(appCtx) }
+            }
             try { RemindService.maybeNotify(appCtx) } catch (_: Throwable) {}
         }
     }
@@ -989,16 +1011,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun exportJsonTo(uri: Uri) {
-        val text = Backup.export(work)
+        val state = work.deepCopy()
         scope.launch {
+            val text = withContext(Dispatchers.IO) { runCatching { Backup.export(state) }.getOrNull() }
+            if (text == null) { showToast("导出失败"); return@launch }
             val ok = writeUri(uri, text.toByteArray(Charsets.UTF_8))
             showToast(if (ok) "JSON 已导出" else "导出失败")
         }
     }
 
     fun exportCsvTo(uri: Uri) {
-        val text = Exporter.buildCsv(work)
+        val state = work.deepCopy()
         scope.launch {
+            val text = withContext(Dispatchers.IO) { runCatching { Exporter.buildCsv(state) }.getOrNull() }
+            if (text == null) { showToast("导出失败"); return@launch }
             val ok = writeUri(uri, text.toByteArray(Charsets.UTF_8))
             showToast(if (ok) "CSV 已导出（Excel 可直接打开）" else "导出失败")
         }
@@ -1026,8 +1052,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { if (backupFile.exists()) backupFile.readText() else null }.getOrNull()
             }
             if (raw.isNullOrEmpty()) { showToast("没有可恢复的备份"); return@launch }
-            val st = try { Backup.parseBackup(raw) } catch (_: Exception) { showToast("备份文件读不出来"); return@launch }
-            val n = dataWeight(st)
+            val parsed = withContext(Dispatchers.IO) {
+                val st = try { Backup.parseBackup(raw) } catch (_: Exception) { null }
+                if (st == null) null else st to dataWeight(st)
+            }
+            if (parsed == null) { showToast("备份文件读不出来"); return@launch }
+            val st = parsed.first
+            val n = parsed.second
             if (n <= 0) { showToast("备份里也是空的"); return@launch }
             askConfirm(
                 title = "恢复上次备份",
@@ -1042,7 +1073,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun performRestore(st: WorkState, raw: String, n: Int) {
         data = AppData(st, ++rev)
-        lastCommittedRaw = Backup.export(st)
+        lastCommittedState = st.deepCopy()
         lastHasData = dataWeight(st) > 0
         calYear = st.profile.year
         calMonth = LocalDate.now().monthValue
@@ -1077,7 +1108,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
             val st = defaultState()
             data = AppData(st, ++rev)
-            lastCommittedRaw = Backup.export(st)
+            lastCommittedState = st.deepCopy()
             lastHasData = false
             accent = "amber"
             themePref = "auto"
@@ -1095,7 +1126,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             selectedDates = emptySet()
             selVal = ""
             try { appCtx.getSystemService(NotificationManager::class.java)?.cancel(0x1e1f) } catch (_: Exception) {}
-            WidgetProvider.refreshAll(appCtx)
+            widgetJob?.cancel()
+            widgetMutex.withLock {
+                withContext(Dispatchers.IO) { runCatching { WidgetProvider.refreshAll(appCtx) } }
+            }
         }
     }
 

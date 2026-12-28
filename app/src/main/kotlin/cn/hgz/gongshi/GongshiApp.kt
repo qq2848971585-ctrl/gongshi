@@ -10,10 +10,13 @@ class GongshiApp : Application() {
         super.onCreate()
         // Only a cold process start reaches here: clean legacy data marked in the previous session.
         LegacyMigration.cleanupIfPending(this)
-        try {
-            RefreshReceiver.scheduleMidnight(this)
-            RefreshJobService.ensureScheduled(this)
-            RemindService.ensureChannel(this)
-        } catch (_: Throwable) {}
+        // Scheduling/notification-channel setup is not needed for the first frame; keep cold start light.
+        Thread {
+            try {
+                RefreshReceiver.scheduleMidnight(this)
+                RefreshJobService.ensureScheduled(this)
+                RemindService.ensureChannel(this)
+            } catch (_: Throwable) {}
+        }.start()
     }
 }

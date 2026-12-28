@@ -1,6 +1,7 @@
 package cn.hgz.gongshi.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -33,6 +34,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontWeight
@@ -47,13 +51,13 @@ import cn.hgz.gongshi.engine.YearStats
 import kotlinx.coroutines.delay
 
 @Composable
-fun rememberGrow(key: Any?, durationMillis: Int = 650): Float {
+fun rememberGrowAnim(key: Any?, durationMillis: Int = 650): Animatable<Float, AnimationVector1D> {
     val anim = remember { Animatable(0f) }
     LaunchedEffect(key) {
         anim.snapTo(0f)
         anim.animateTo(1f, tween(durationMillis, easing = FastOutSlowInEasing))
     }
-    return anim.value
+    return anim
 }
 
 @Composable
@@ -65,7 +69,7 @@ fun AnimatedMoney(
     weight: FontWeight = FontWeight.SemiBold,
     countUp: Boolean = true,
 ) {
-    val anim = remember { Animatable(0f) }
+    val anim = remember { Animatable(if (countUp) 0f else cents.toFloat()) }
     LaunchedEffect(cents) {
         if (countUp) {
             anim.snapTo(0f)
@@ -99,8 +103,9 @@ fun AnimatedNumber(
         anim.snapTo(0f)
         anim.animateTo(value.toFloat(), tween(620, easing = FastOutSlowInEasing))
     }
+    val shown = anim.value
     GsText(
-        value.toString(),
+        if (shown == anim.targetValue) value.toString() else shown.toString(),
         modifier = modifier,
         size = size,
         color = color,
@@ -124,9 +129,10 @@ fun MonthRing(
     content: @Composable () -> Unit,
 ) {
     val c = gsColors
-    val progress = rememberGrow(ye.year to ye.hours, 750)
+    val progressState = rememberGrowAnim(ye.year to ye.hours, 750)
     Box(modifier = modifier.size(ringSize), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
+            val progress = progressState.value
             val stroke = 14.dp.toPx()
             val inset = stroke / 2f + 1.dp.toPx()
             val diameter = size.minDimension - inset * 2f
@@ -179,11 +185,14 @@ fun MonthBarRows(
                 delay(140L + i * 55L)
                 reveal.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
             }
-            val p = reveal.value
+            val fracFinal = (ms.hours / maxH).toFloat().coerceIn(0f, 1f)
+            val rowAlpha = if (isNow) c.accentInk else c.fgDim
+            val hourColor = if (isNow) c.accentInk else c.fg
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
+                        val p = reveal.value
                         alpha = (p * 3f).coerceIn(0f, 1f)
                         translationY = (1f - p) * 7.dp.toPx()
                     },
@@ -195,12 +204,13 @@ fun MonthBarRows(
                     modifier = Modifier
                         .width(34.dp)
                         .drawWithContent {
-                            clipRect(right = size.width * p.coerceIn(0f, 1f)) {
+                            val p = reveal.value.coerceIn(0f, 1f)
+                            clipRect(right = size.width * p) {
                                 this@drawWithContent.drawContent()
                             }
                         },
                     size = 12.sp,
-                    color = if (isNow) c.accentInk else c.fgDim,
+                    color = rowAlpha,
                     weight = FontWeight.SemiBold,
                 )
                 Box(
@@ -210,24 +220,23 @@ fun MonthBarRows(
                         .clip(RoundedCornerShape(99.dp))
                         .background(if (isNow) c.accentSoft else c.surface2)
                 ) {
-                    val frac = (ms.hours / maxH).toFloat().coerceIn(0f, 1f) * p
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .fillMaxWidth(frac)
+                            .fillMaxWidth(fracFinal)
+                            .graphicsLayer {
+                                scaleX = reveal.value
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
                             .clip(RoundedCornerShape(99.dp))
                             .background(Brush.horizontalGradient(listOf(c.accent2, c.accent)))
                     )
                 }
-                GsText(
-                    "${Engine.hours(ms.hours * p)} h",
-                    modifier = Modifier.width(50.dp),
-                    size = 12.sp,
-                    color = if (isNow) c.accentInk else c.fg,
-                    weight = FontWeight.SemiBold,
-                    textAlign = TextAlign.End,
-                    num = true,
-                    maxLines = 1,
+                CountUpHoursText(
+                    target = ms.hours,
+                    anim = reveal,
+                    color = hourColor,
+                    modifier = Modifier.width(50.dp).height(18.dp),
                 )
                 GsText(
                     Engine.money(ms.cents),
@@ -240,6 +249,30 @@ fun MonthBarRows(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun CountUpHoursText(
+    target: Double,
+    anim: Animatable<Float, AnimationVector1D>,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val paint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+            textAlign = android.graphics.Paint.Align.RIGHT
+        }
+    }
+    Canvas(modifier) {
+        val p = anim.value
+        paint.textSize = 12.sp.toPx()
+        paint.color = color.toArgb()
+        val txt = Engine.hours(target * p) + " h"
+        val fm = paint.fontMetrics
+        val baseline = size.height / 2f - (fm.ascent + fm.descent) / 2f
+        drawContext.canvas.nativeCanvas.drawText(txt, size.width - 1.dp.toPx(), baseline, paint)
     }
 }
 
@@ -257,7 +290,7 @@ fun MonthlyBars(
         ye.months.forEachIndexed { i, s -> if (s.hours >= (ye.months[idx].hours)) idx = i }
         idx
     }
-    val grow = rememberGrow(ye.year to ye.hours, 720)
+    val growAnim = rememberGrowAnim(ye.year to ye.hours, 720)
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
@@ -276,7 +309,6 @@ fun MonthlyBars(
                     val isNow = mm == currentMonth
                     val isPeak = i == peakM && s.hours > 0.0
                     val raw = s.hours / maxH
-                    val frac = (if (s.hours > 0) raw.coerceAtLeast(0.04) else 0.012) * grow
                     Column(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -292,10 +324,15 @@ fun MonthlyBars(
                             maxLines = 1,
                         )
                         Spacer(Modifier.height(4.dp))
+                        val finalFrac = (if (s.hours > 0) raw.coerceAtLeast(0.04) else 0.012).toFloat()
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(112.dp * frac.coerceIn(0.01, 1.0).toFloat())
+                                .height(112.dp * finalFrac)
+                                .graphicsLayer {
+                                    scaleY = growAnim.value
+                                    transformOrigin = TransformOrigin(0.5f, 1f)
+                                }
                                 .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
                                 .background(
                                     when {
@@ -348,7 +385,7 @@ fun WeekdayBars(
 ) {
     val c = gsColors
     val maxV = (wd.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
-    val grow = rememberGrow(wd.sum(), 700)
+    val growAnim = rememberGrowAnim(wd.sum(), 700)
     val names = listOf("一", "二", "三", "四", "五", "六", "日")
     Column(modifier = modifier.fillMaxWidth()) {
         names.forEachIndexed { i, n ->
@@ -369,7 +406,11 @@ fun WeekdayBars(
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .fillMaxWidth((v / maxV).toFloat().coerceIn(0f, 1f) * grow)
+                            .fillMaxWidth((v / maxV).toFloat().coerceIn(0f, 1f))
+                            .graphicsLayer {
+                                scaleX = growAnim.value
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
                             .clip(RoundedCornerShape(99.dp))
                             .background(Brush.horizontalGradient(listOf(c.accent2, c.accent)))
                     )
@@ -398,7 +439,7 @@ fun TagStats(
     val c = gsColors
     val maxV = cs.names.maxOfOrNull { cs.total[it] ?: 0.0 } ?: 0.0
     val nowC = cs.months.getOrNull((curM - 1).coerceIn(0, 11))
-    val grow = rememberGrow(cs.year to cs.cents, 700)
+    val growAnim = rememberGrowAnim(cs.year to cs.cents, 700)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(13.dp)) {
         cs.names.forEach { tag ->
             val cents = cs.total[tag] ?: 0.0
@@ -421,7 +462,11 @@ fun TagStats(
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .fillMaxWidth((widthFrac * grow).toFloat())
+                            .fillMaxWidth(widthFrac.toFloat())
+                            .graphicsLayer {
+                                scaleX = growAnim.value
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            }
                             .clip(RoundedCornerShape(99.dp))
                             .background(Brush.horizontalGradient(listOf(c.accent2, c.accent)))
                     )
@@ -443,7 +488,7 @@ fun HeroProgressBar(
     modifier: Modifier = Modifier,
 ) {
     val c = gsColors
-    val grow = rememberGrow(fraction, 800)
+    val growAnim = rememberGrowAnim(fraction, 800)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -451,10 +496,15 @@ fun HeroProgressBar(
             .clip(RoundedCornerShape(99.dp))
             .background(if (c.isDark) Color.White.copy(alpha = 0.12f) else Color(0xFF1C1917).copy(alpha = 0.09f))
     ) {
+        val displayFraction = if (fraction > 0f) fraction.coerceIn(0f, 1f).coerceAtLeast(0.02f) else 0f
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .fillMaxWidth((fraction.coerceIn(0f, 1f) * grow).coerceAtLeast(if (fraction > 0f) 0.02f * grow else 0f))
+                .fillMaxWidth(displayFraction)
+                .graphicsLayer {
+                    scaleX = growAnim.value
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
                 .clip(RoundedCornerShape(99.dp))
                 .background(Brush.horizontalGradient(listOf(c.accent2, c.accent)))
         )

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -19,17 +20,18 @@ import kotlin.math.round
 
 @Composable
 fun StatsScreen(vm: AppViewModel) {
-    val w = vm.work
+    val data = vm.data
+    val w = data.work
     val c = gsColors
     val y = w.profile.year
-    val ledger = Engine.viewOf(w)
-    val ys = Engine.yearStats(ledger, y)
-    val ins = Engine.insights(ledger, y, 8.0)
+    val ledger = remember(data) { Engine.viewOf(w) }
+    val ys = remember(data, y) { Engine.yearStats(ledger, y) }
+    val ins = remember(data, y) { Engine.insights(ledger, y, 8.0) }
     val now = LocalDate.now()
     val curM = if (now.year == y) now.monthValue else 0
-    val wd = Engine.weekdayDist(ledger, y)
-    val cs = Engine.costStats(ledger, y, COST_NAMES)
-    val sw = rateSwitchInYear(ledger, y)
+    val wd = remember(data, y) { Engine.weekdayDist(ledger, y) }
+    val cs = remember(data, y) { Engine.costStats(ledger, y, COST_NAMES) }
+    val sw = remember(data, y) { rateSwitchInYear(ledger, y) }
 
     PullRefreshBox(onRefresh = {
         vm.refresh()

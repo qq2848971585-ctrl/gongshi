@@ -43,15 +43,17 @@ import kotlin.math.round
 
 @Composable
 fun WageScreen(vm: AppViewModel) {
-    val w = vm.work
+    val data = vm.data
+    val w = data.work
     val c = gsColors
     val member = w.activeMember()
     val y = w.profile.year
-    val ledger = Engine.viewOf(w)
-    val ys = Engine.yearStats(ledger, y)
-    val segs = Engine.segments(ledger, y)
-    val cur = Engine.rateFor(ledger, Engine.today(now = LocalDate.now()))
-    val f = forecastFor(ledger, LocalDate.now())
+    val ledger = remember(data) { Engine.viewOf(w) }
+    val ys = remember(data, y) { Engine.yearStats(ledger, y) }
+    val segs = remember(data, y) { Engine.segments(ledger, y) }
+    val today = LocalDate.now()
+    val cur = remember(data, today) { Engine.rateFor(ledger, Engine.today(now = today)) }
+    val f = remember(data, today) { forecastFor(ledger, today) }
 
     val rateKey = remember(
         w.meta.activeMember, w.meta.activeJob, y,
@@ -317,8 +319,7 @@ private fun HeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 14.dp)
-            .then(riseModifier(0))
-            .gsTilt()
+            .then(riseModifier(0, tilt = true, maxDeg = 5f))
             .shadow(
                 elevation = if (c.isDark) 4.dp else 8.dp,
                 shape = shape,

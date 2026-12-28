@@ -58,15 +58,17 @@ import cn.hgz.gongshi.widget.WidgetSmall
 
 @Composable
 fun MeScreen(vm: AppViewModel) {
-    val w = vm.work
+    val data = vm.data
+    val w = data.work
     val c = gsColors
     val y = w.profile.year
     val member = w.activeMember()
     val members = w.members
-    val jobs = Engine.jobs(w)
+    val jobs = remember(data) { Engine.jobs(w) }
     val myName = member?.name?.ifBlank { "未命名" } ?: "未命名"
     val initial = myName.trim().take(1).ifEmpty { "我" }
-    val ins = Engine.insights(Engine.viewOf(w), y)
+    val insights = remember(data, y) { Engine.insights(Engine.viewOf(w), y) }
+    val ins = insights
     val rem = w.meta.remind
     val remOn = rem?.enabled != false
     val remDays = (rem?.gapDays ?: 3).let { if (it == 3 || it == 5 || it == 7) it else 3 }

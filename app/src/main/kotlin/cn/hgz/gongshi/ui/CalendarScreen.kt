@@ -52,12 +52,13 @@ import kotlin.math.round
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun CalendarScreen(vm: AppViewModel) {
-    val w = vm.work
+    val data = vm.data
+    val w = data.work
     val c = gsColors
-    val ledger = Engine.viewOf(w)
+    val ledger = remember(data) { Engine.viewOf(w) }
     val y = vm.calYear
     val m = vm.calMonth
-    val ms = Engine.monthStats(ledger, y, m)
+    val ms = remember(data, y, m) { Engine.monthStats(ledger, y, m) }
     val t = Engine.today()
     val calMode = vm.calMode
 
