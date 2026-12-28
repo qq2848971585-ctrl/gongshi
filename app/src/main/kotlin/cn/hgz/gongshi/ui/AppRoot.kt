@@ -317,6 +317,10 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
                     tabsCount = 5,
                     modifier = Modifier.fillMaxWidth(),
                     isLightTheme = !dark,
+                    pagePositionProvider = {
+                        pagerState.currentPage + pagerState.currentPageOffsetFraction
+                    },
+                    freezeGlassProvider = { pagerState.isScrollInProgress },
                 ) {
                     for (i in 0..4) {
                         LiquidBottomTab(onClick = {

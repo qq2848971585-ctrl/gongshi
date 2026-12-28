@@ -126,6 +126,13 @@ class DampedDragAnimation(
         }
     }
 
+    /** Sync the internal value without animation when the pager/backdrop drives the visual position. */
+    suspend fun snapToValue(value: Float) {
+        mutatorMutex.mutate {
+            valueAnimation.snapTo(value.coerceIn(valueRange))
+        }
+    }
+
     private fun updateVelocity() {
         velocityTracker.addPosition(
             Clock.System.now().toEpochMilliseconds(),

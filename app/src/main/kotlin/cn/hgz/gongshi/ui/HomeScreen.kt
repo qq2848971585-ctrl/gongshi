@@ -452,11 +452,14 @@ fun MoneyTile(
     ) {
         GsText(label, size = 11.5.sp, color = c.fgDim, letterSpacing = 0.4.sp, maxLines = 1)
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 3.dp)) {
-            AnimatedMoney(
-                cents = cents,
+            GsText(
+                Engine.money(cents),
                 size = 21.sp,
                 color = valueColor,
                 weight = FontWeight.SemiBold,
+                letterSpacing = (-0.4).sp,
+                num = true,
+                maxLines = 1,
             )
             if (suffix != null) {
                 GsText(

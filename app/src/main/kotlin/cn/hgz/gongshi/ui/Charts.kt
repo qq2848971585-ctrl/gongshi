@@ -2,6 +2,7 @@ package cn.hgz.gongshi.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -84,7 +85,10 @@ fun AnimatedMoney(
     LaunchedEffect(token) {
         if (ready) {
             anim.snapTo(0f)
-            anim.animateTo(cents.toFloat(), tween(620, easing = FastOutSlowInEasing))
+            anim.animateTo(
+                cents.toFloat(),
+                tween(980, easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)),
+            )
         } else {
             anim.snapTo(cents.toFloat())
         }
