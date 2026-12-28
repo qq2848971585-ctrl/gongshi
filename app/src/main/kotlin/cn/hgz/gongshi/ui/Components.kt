@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -78,12 +79,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun GsText(
@@ -133,6 +136,9 @@ fun GsAnnotatedText(
 
 /** -1 = waiting behind splash curtain; 1 = splash curtain rising stagger; 2 = normal page entrance. */
 val LocalRiseTrigger = compositionLocalOf { 2 }
+
+/** True only when this pager page is the settled/current page; used to restart page-entry chart animations at the right moment. */
+val LocalPageActive = compositionLocalOf { true }
 
 @Composable
 fun riseModifier(
@@ -202,7 +208,19 @@ fun riseModifier(
                     ry.floatValue = 0f
                 }
             }
-        // The tilt + press-scale + rise animation share this single graphicsLayer; values are read only in layer.
+        val needsLayer by remember {
+            derivedStateOf {
+                anim.value < 1f ||
+                    rx.floatValue != 0f ||
+                    ry.floatValue != 0f ||
+                    tiltPressed.value ||
+                    tiltScaleState.value != 1f ||
+                    (pressScale?.value ?: 1f) != 1f
+            }
+        }
+        // The tilt + press-scale + rise animation share this single graphicsLayer while transforming.
+        // Once idle the layer is removed so scrolling/compositing doesn't pay for dozens of idle card layers.
+        if (!needsLayer) return tiltModifier
         return tiltModifier.graphicsLayer {
             val v = anim.value
             alpha = v
@@ -216,6 +234,10 @@ fun riseModifier(
         }
     }
 
+    val simpleNeedsLayer by remember {
+        derivedStateOf { anim.value < 1f || (pressScale?.value ?: 1f) != 1f }
+    }
+    if (!simpleNeedsLayer) return Modifier
     return Modifier.graphicsLayer {
         val v = anim.value
         alpha = v
@@ -768,7 +790,7 @@ fun PullRefreshBox(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { translationY = state.pull }
+                    .offset { IntOffset(0, state.pull.roundToInt()) }
             ) {
                 content()
             }

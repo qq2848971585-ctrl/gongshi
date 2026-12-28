@@ -69,12 +69,17 @@ fun HomeScreen(vm: AppViewModel) {
     val gp = goalProgress(goal, ms.hours, ms.cents)
     val f = remember(data, now) { forecastFor(ledger, now) }
     val goalDone = gp?.done == true
+    val pageActive = LocalPageActive.current
+    val riseTrigger = LocalRiseTrigger.current
+    val goalReady = goalDone && pageActive && riseTrigger == 2
     val ringPulse = remember { Animatable(1f) }
-    LaunchedEffect(goalDone) {
-        if (goalDone) {
+    LaunchedEffect(goalReady, data, gp?.raw) {
+        if (goalReady) {
             ringPulse.snapTo(1f)
             ringPulse.animateTo(1.06f, tween(400, easing = FastOutSlowInEasing))
             ringPulse.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
+        } else if (!goalDone) {
+            ringPulse.snapTo(1f)
         }
     }
     val stageScale by animateFloatAsState(

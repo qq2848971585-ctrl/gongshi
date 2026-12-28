@@ -52,10 +52,17 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun rememberGrowAnim(key: Any?, durationMillis: Int = 650): Animatable<Float, AnimationVector1D> {
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(key) {
-        anim.snapTo(0f)
-        anim.animateTo(1f, tween(durationMillis, easing = FastOutSlowInEasing))
+    val pageActive = LocalPageActive.current
+    val rise = LocalRiseTrigger.current
+    // Wait until the splash curtain has fully lifted; offscreen pages show final state while swiping and replay once settled.
+    val ready = pageActive && rise == 2
+    val token: Any? = if (ready) key else null
+    val anim = remember(token) { Animatable(if (ready) 0f else 1f) }
+    LaunchedEffect(token) {
+        if (ready) {
+            anim.snapTo(0f)
+            anim.animateTo(1f, tween(durationMillis, easing = FastOutSlowInEasing))
+        }
     }
     return anim
 }
@@ -69,9 +76,13 @@ fun AnimatedMoney(
     weight: FontWeight = FontWeight.SemiBold,
     countUp: Boolean = true,
 ) {
-    val anim = remember { Animatable(if (countUp) 0f else cents.toFloat()) }
-    LaunchedEffect(cents) {
-        if (countUp) {
+    val pageActive = LocalPageActive.current
+    val rise = LocalRiseTrigger.current
+    val ready = countUp && pageActive && rise == 2
+    val token: Any? = if (ready) cents else null
+    val anim = remember(token) { Animatable(if (ready) 0f else cents.toFloat()) }
+    LaunchedEffect(token) {
+        if (ready) {
             anim.snapTo(0f)
             anim.animateTo(cents.toFloat(), tween(620, easing = FastOutSlowInEasing))
         } else {
@@ -79,7 +90,7 @@ fun AnimatedMoney(
         }
     }
     GsText(
-        Engine.money(if (countUp) anim.value.toDouble() else cents),
+        Engine.money(if (ready) anim.value.toDouble() else cents),
         modifier = modifier,
         size = size,
         color = color,
@@ -98,14 +109,20 @@ fun AnimatedNumber(
     color: Color = gsColors.fg,
     weight: FontWeight = FontWeight.SemiBold,
 ) {
-    val anim = remember { Animatable(0f) }
-    LaunchedEffect(value) {
-        anim.snapTo(0f)
-        anim.animateTo(value.toFloat(), tween(620, easing = FastOutSlowInEasing))
+    val pageActive = LocalPageActive.current
+    val rise = LocalRiseTrigger.current
+    val ready = pageActive && rise == 2
+    val token: Any? = if (ready) value else null
+    val anim = remember(token) { Animatable(if (ready) 0f else value.toFloat()) }
+    LaunchedEffect(token) {
+        if (ready) {
+            anim.snapTo(0f)
+            anim.animateTo(value.toFloat(), tween(620, easing = FastOutSlowInEasing))
+        }
     }
     val shown = anim.value
     GsText(
-        if (shown == anim.targetValue) value.toString() else shown.toString(),
+        if (!ready || shown == anim.targetValue) value.toString() else shown.toString(),
         modifier = modifier,
         size = size,
         color = color,

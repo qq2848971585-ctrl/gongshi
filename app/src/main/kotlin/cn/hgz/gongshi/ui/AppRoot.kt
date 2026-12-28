@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -172,34 +173,37 @@ fun AppRoot(vm: AppViewModel) {
 private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
     val c = gsColors
     val backdrop = rememberLayerBackdrop()
-    val pagerState = rememberPagerState(initialPage = vm.page, pageCount = { 5 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 5 })
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.currentPage }.collectLatest { p ->
+        snapshotFlow { pagerState.settledPage }.collectLatest { p ->
             if (vm.page != p) vm.page = p
         }
     }
     val pageEase = remember { CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f) }
     val farAnim = remember { Animatable(1f) }
     var farDir by remember { mutableIntStateOf(0) }
-    LaunchedEffect(vm.page) {
-        val target = vm.page
-        val cur = pagerState.currentPage
-        if (target != cur) {
-            val dist = abs(target - cur)
-            if (dist <= 1) {
-                pagerState.animateScrollToPage(
-                    target,
-                    animationSpec = tween(320, easing = pageEase),
-                )
-            } else {
-                val dir = if (target > cur) 1 else -1
-                farDir = dir
-                pagerState.scrollToPage(target)
-                farAnim.snapTo(0f)
-                farAnim.animateTo(1f, tween(300, easing = pageEase))
-                farDir = 0
+    // Observe tab changes in a coroutine instead of reading vm.page in composition, so mid-swipe page
+    // updates don't recompose the whole scaffold and compete with pager frames.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { vm.page }.collectLatest { target ->
+            val cur = pagerState.currentPage
+            if (target != cur) {
+                val dist = abs(target - cur)
+                if (dist <= 1) {
+                    pagerState.animateScrollToPage(
+                        target,
+                        animationSpec = tween(320, easing = pageEase),
+                    )
+                } else {
+                    val dir = if (target > cur) 1 else -1
+                    farDir = dir
+                    pagerState.scrollToPage(target)
+                    farAnim.snapTo(0f)
+                    farAnim.animateTo(1f, tween(300, easing = pageEase))
+                    farDir = 0
+                }
             }
         }
     }
@@ -211,29 +215,39 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
     )
 
     val pushed = vm.sheet != null
-    val contentScale by animateFloatAsState(
+    val contentScaleState = animateFloatAsState(
         targetValue = if (pushed) 0.92f else 1f,
         animationSpec = tween(260, easing = FastOutSlowInEasing),
         label = "pushScale",
     )
-    val contentRadius by animateDpAsState(
+    val contentRadiusState = animateDpAsState(
         targetValue = if (pushed) 20.dp else 0.dp,
         animationSpec = tween(260, easing = FastOutSlowInEasing),
         label = "pushRadius",
     )
+    val needsPushLayer by remember(pushed) {
+        derivedStateOf {
+            pushed || contentScaleState.value != 1f || contentRadiusState.value != 0.dp
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        Box(
-            modifier = Modifier
+        val contentModifier = if (needsPushLayer) {
+            Modifier
                 .fillMaxSize()
                 .layerBackdrop(backdrop)
                 .graphicsLayer {
-                    scaleX = contentScale
-                    scaleY = contentScale
-                    shape = RoundedCornerShape(contentRadius)
+                    scaleX = contentScaleState.value
+                    scaleY = contentScaleState.value
+                    shape = RoundedCornerShape(contentRadiusState.value)
                     clip = true
                 }
-        ) {
+        } else {
+            Modifier
+                .fillMaxSize()
+                .layerBackdrop(backdrop)
+        }
+        Box(modifier = contentModifier) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
@@ -241,6 +255,10 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
                 beyondViewportPageCount = 2,
                 flingBehavior = pagerFling,
             ) { page ->
+                val pageActive by remember(page, pagerState) {
+                    derivedStateOf { pagerState.settledPage == page }
+                }
+                CompositionLocalProvider(LocalPageActive provides pageActive) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -265,6 +283,7 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
                         3 -> WageScreen(vm)
                         else -> MeScreen(vm)
                     }
+                }
                 }
             }
         }
