@@ -53,6 +53,10 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun rememberGrowAnim(key: Any?, durationMillis: Int = 650): Animatable<Float, AnimationVector1D> {
+    if (LocalAnimMode.current == AnimMode.Simple) {
+        val static = remember { Animatable(1f) }
+        return static
+    }
     val pageActive = LocalPageActive.current
     val rise = LocalRiseTrigger.current
     // Wait until the splash curtain has fully lifted; offscreen pages show final state while swiping and replay once settled.

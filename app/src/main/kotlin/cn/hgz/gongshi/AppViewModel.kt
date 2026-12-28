@@ -113,6 +113,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var themePref by mutableStateOf("auto")
         private set
+    var animMode by mutableStateOf(
+        prefs.getString("anim_mode", "full")?.takeIf { it == "full" || it == "simple" } ?: "full"
+    )
+        private set
     var page by mutableIntStateOf(0)
     var sheet by mutableStateOf<Sheet?>(null)
     var confirm by mutableStateOf<ConfirmRequest?>(null)
@@ -261,6 +265,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAccent(id: String, ox: Float = 0.5f, oy: Float = 0.5f) {
         if (id !in ACCENT_IDS || id == accent) return
+        if (animMode == "simple") {
+            ripple = null
+            accent = id
+            work.meta.accent = id
+            prefs.edit().putString("accent", id).apply()
+            commit()
+            return
+        }
         val dark = when (themePref) {
             "dark" -> true
             "light" -> false
@@ -300,6 +312,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             syncWidgetSnapshot()
             return
         }
+        if (animMode == "simple") {
+            ripple = null
+            themePref = pref
+            prefs.edit().putString("theme", pref).apply()
+            syncWidgetSnapshot()
+            return
+        }
         val bg = if (nextDark) Color(0xFF16120F) else Color(0xFFFBF7F2)
         ripple = null
         val rid = System.nanoTime()
@@ -313,6 +332,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             delay(300)
             if (ripple?.id == rid) ripple = null
         }
+    }
+
+    fun updateAnimMode(mode: String) {
+        if (mode != "full" && mode != "simple") return
+        if (animMode == mode) return
+        ripple = null
+        animMode = mode
+        prefs.edit().putString("anim_mode", mode).apply()
     }
 
     fun closeSheet() { sheet = null }
@@ -1112,6 +1139,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             lastHasData = false
             accent = "amber"
             themePref = "auto"
+            animMode = "full"
             privacyAccepted = false
             migrationRequired = false
             sheet = null

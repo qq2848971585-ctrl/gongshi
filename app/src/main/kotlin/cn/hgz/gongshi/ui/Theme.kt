@@ -136,6 +136,10 @@ fun buildGsColors(dark: Boolean, accentId: String?): GsColors {
     }
 }
 
+enum class AnimMode { Full, Simple }
+
+val LocalAnimMode = staticCompositionLocalOf { AnimMode.Full }
+
 val LocalGsColors = staticCompositionLocalOf { buildGsColors(false, "amber") }
 
 val gsColors: GsColors

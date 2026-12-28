@@ -202,6 +202,29 @@ fun MeScreen(vm: AppViewModel) {
                         modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
                     )
                     AccentRow(vm)
+                    GsText(
+                        "动画模式",
+                        size = 11.5.sp,
+                        color = c.fgDim,
+                        letterSpacing = 0.4.sp,
+                        modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
+                    )
+                    GsSeg(
+                        options = listOf("完整动画", "简洁动画"),
+                        selectedIndex = if (vm.animMode == "simple") 1 else 0,
+                        onSelect = { idx -> vm.updateAnimMode(if (idx == 1) "simple" else "full") },
+                    )
+                    GsText(
+                        if (vm.animMode == "simple") {
+                            "半透明导航，减少卡片、开屏、主题切换等占用性能的动画；左右切页效果不变"
+                        } else {
+                            "保留全部动效与实时玻璃导航效果"
+                        },
+                        modifier = Modifier.padding(top = 7.dp),
+                        size = 11.5.sp,
+                        color = c.fgFaint,
+                        lineHeight = 18.sp,
+                    )
                     GsDivider(modifier = Modifier.padding(top = 12.dp, bottom = 12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -598,9 +621,14 @@ private fun AccentRow(vm: AppViewModel) {
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
+        val simpleAnim = LocalAnimMode.current == AnimMode.Simple
         ACCENT_SPECS.forEach { spec ->
             val on = vm.accent == spec.id
-            val scale by animateFloatAsState(if (on) 1.06f else 1f, tween(160), label = "accentScale")
+            val scale by animateFloatAsState(
+                if (on && !simpleAnim) 1.06f else 1f,
+                tween(if (simpleAnim) 0 else 160),
+                label = "accentScale",
+            )
             Column(
                 modifier = Modifier
                     .onGloballyPositioned {

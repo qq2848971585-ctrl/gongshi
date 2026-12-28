@@ -68,10 +68,11 @@ fun HomeScreen(vm: AppViewModel) {
     val goal = goalOf(member, y, ym)
     val gp = goalProgress(goal, ms.hours, ms.cents)
     val f = remember(data, now) { forecastFor(ledger, now) }
+    val simpleAnim = LocalAnimMode.current == AnimMode.Simple
     val goalDone = gp?.done == true
     val pageActive = LocalPageActive.current
     val riseTrigger = LocalRiseTrigger.current
-    val goalReady = goalDone && pageActive && riseTrigger == 2
+    val goalReady = goalDone && pageActive && riseTrigger == 2 && !simpleAnim
     val ringPulse = remember { Animatable(1f) }
     LaunchedEffect(goalReady, data, gp?.raw) {
         if (goalReady) {
@@ -83,8 +84,8 @@ fun HomeScreen(vm: AppViewModel) {
         }
     }
     val stageScale by animateFloatAsState(
-        targetValue = if (vm.chartOpen) 1.055f else 1f,
-        animationSpec = tween(550, easing = FastOutSlowInEasing),
+        targetValue = if (vm.chartOpen && !simpleAnim) 1.055f else 1f,
+        animationSpec = tween(if (simpleAnim) 0 else 550, easing = FastOutSlowInEasing),
         label = "mstageScale",
     )
 
@@ -220,8 +221,8 @@ fun HomeScreen(vm: AppViewModel) {
                     }
                     AnimatedVisibility(
                         visible = vm.chartOpen,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically(),
+                        enter = if (simpleAnim) fadeIn(tween(100)) else fadeIn() + expandVertically(),
+                        exit = if (simpleAnim) fadeOut(tween(100)) else fadeOut() + shrinkVertically(),
                     ) {
                         MonthBarRows(
                             months = ys.months,

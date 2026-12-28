@@ -109,11 +109,12 @@ fun SheetHost(vm: AppViewModel) {
     }
     val display = current ?: held
     val c = gsColors
+    val simpleAnim = LocalAnimMode.current == AnimMode.Simple
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(220)),
-        exit = fadeOut(tween(220)),
+        enter = fadeIn(tween(if (simpleAnim) 100 else 220)),
+        exit = fadeOut(tween(if (simpleAnim) 100 else 220)),
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(
@@ -127,13 +128,23 @@ fun SheetHost(vm: AppViewModel) {
                 )
         )
     }
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically(
+    val sheetEnter = if (simpleAnim) {
+        slideInVertically(tween(170), initialOffsetY = { it }) + fadeIn(tween(110))
+    } else {
+        slideInVertically(
             animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
             initialOffsetY = { it },
-        ) + fadeIn(tween(140)),
-        exit = slideOutVertically(tween(260)) + fadeOut(tween(200)),
+        ) + fadeIn(tween(140))
+    }
+    val sheetExit = if (simpleAnim) {
+        slideOutVertically(tween(150)) + fadeOut(tween(110))
+    } else {
+        slideOutVertically(tween(260)) + fadeOut(tween(200))
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = sheetEnter,
+        exit = sheetExit,
         modifier = Modifier.fillMaxSize(),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {

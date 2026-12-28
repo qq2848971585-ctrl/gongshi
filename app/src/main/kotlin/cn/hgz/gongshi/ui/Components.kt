@@ -147,6 +147,7 @@ fun riseModifier(
     tilt: Boolean = false,
     maxDeg: Float = 5f,
 ): Modifier {
+    if (LocalAnimMode.current == AnimMode.Simple) return Modifier
     val trigger = LocalRiseTrigger.current
     val anim = remember { Animatable(0f) }
     var effective by remember { mutableIntStateOf(if (trigger >= 0) trigger else -2) }

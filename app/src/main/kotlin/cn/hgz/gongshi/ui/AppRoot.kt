@@ -126,8 +126,10 @@ fun AppRoot(vm: AppViewModel) {
         splashVisible && splashOpening -> 1
         else -> 2
     }
+    val animMode = if (vm.animMode == "simple") AnimMode.Simple else AnimMode.Full
 
     GsThemeProvider(dark = dark, accent = vm.accent) {
+      CompositionLocalProvider(LocalAnimMode provides animMode) {
         val c = gsColors
         Box(Modifier.fillMaxSize().background(c.bg)) {
             if (!vm.privacyAccepted) {
@@ -155,23 +157,32 @@ fun AppRoot(vm: AppViewModel) {
 
         LaunchedEffect(mainReady) {
             if (!mainReady) return@LaunchedEffect
-            // Let the 600ms logo breath play completely before opening the curtain.
-            delay(600L)
-            splashOpening = true
-            delay(780L)
-            splashVisible = false
+            if (animMode == AnimMode.Simple) {
+                delay(100L)
+                splashOpening = true
+                delay(180L)
+                splashVisible = false
+            } else {
+                // Let the 600ms logo breath play completely before opening the curtain.
+                delay(600L)
+                splashOpening = true
+                delay(780L)
+                splashVisible = false
+            }
         }
         LaunchedEffect(mainReady, splashVisible, vm.pendingRoute) {
             if (mainReady && !splashVisible && vm.pendingRoute != null) {
                 vm.consumePendingRoute()
             }
         }
+      }
     }
 }
 
 @Composable
 private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
     val c = gsColors
+    val simpleAnim = LocalAnimMode.current == AnimMode.Simple
     val backdrop = rememberLayerBackdrop()
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 5 })
     val scope = rememberCoroutineScope()
@@ -215,37 +226,38 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
     )
 
     val pushed = vm.sheet != null
+    val pushAnimate = pushed && !simpleAnim
     val contentScaleState = animateFloatAsState(
-        targetValue = if (pushed) 0.92f else 1f,
+        targetValue = if (pushAnimate) 0.92f else 1f,
         animationSpec = tween(260, easing = FastOutSlowInEasing),
         label = "pushScale",
     )
     val contentRadiusState = animateDpAsState(
-        targetValue = if (pushed) 20.dp else 0.dp,
+        targetValue = if (pushAnimate) 20.dp else 0.dp,
         animationSpec = tween(260, easing = FastOutSlowInEasing),
         label = "pushRadius",
     )
-    val needsPushLayer by remember(pushed) {
+    val needsPushLayer by remember(pushed, simpleAnim) {
         derivedStateOf {
-            pushed || contentScaleState.value != 1f || contentRadiusState.value != 0.dp
+            (!simpleAnim && pushed) || contentScaleState.value != 1f || contentRadiusState.value != 0.dp
         }
     }
 
     Box(Modifier.fillMaxSize().background(c.bg)) {
-        val contentModifier = if (needsPushLayer) {
-            Modifier
-                .fillMaxSize()
-                .layerBackdrop(backdrop)
-                .graphicsLayer {
-                    scaleX = contentScaleState.value
-                    scaleY = contentScaleState.value
-                    shape = RoundedCornerShape(contentRadiusState.value)
-                    clip = true
-                }
+        val contentBase = if (simpleAnim) {
+            Modifier.fillMaxSize()
         } else {
-            Modifier
-                .fillMaxSize()
-                .layerBackdrop(backdrop)
+            Modifier.fillMaxSize().layerBackdrop(backdrop)
+        }
+        val contentModifier = if (needsPushLayer) {
+            contentBase.graphicsLayer {
+                scaleX = contentScaleState.value
+                scaleY = contentScaleState.value
+                shape = RoundedCornerShape(contentRadiusState.value)
+                clip = true
+            }
+        } else {
+            contentBase
         }
         Box(modifier = contentModifier) {
             HorizontalPager(
@@ -320,7 +332,7 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
                     pagePositionProvider = {
                         pagerState.currentPage + pagerState.currentPageOffsetFraction
                     },
-                    freezeGlassProvider = { pagerState.isScrollInProgress },
+                    freezeGlassProvider = { simpleAnim || pagerState.isScrollInProgress },
                 ) {
                     for (i in 0..4) {
                         LiquidBottomTab(onClick = {
@@ -372,25 +384,35 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
 @Composable
 private fun FloatingThemeButton(vm: AppViewModel, dark: Boolean, visible: Boolean) {
     val c = gsColors
+    val simpleAnim = LocalAnimMode.current == AnimMode.Simple
     val view = LocalView.current
     var center by remember { mutableStateOf(Offset.Zero) }
     var placed by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(if (pressed) 0.90f else 1f, tween(120), label = "themeBtnPress")
-    val visAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (visible) 180 else 140), label = "themeBtnAlpha")
-    val visScale by animateFloatAsState(if (visible) 1f else 0.86f, tween(if (visible) 200 else 140, easing = FastOutSlowInEasing), label = "themeBtnVisScale")
+    val pressScale by animateFloatAsState(
+        if (pressed && !simpleAnim) 0.90f else 1f,
+        tween(if (simpleAnim) 0 else 120), label = "themeBtnPress"
+    )
+    val visAlpha by animateFloatAsState(
+        if (visible) 1f else 0f,
+        tween(if (simpleAnim) 0 else if (visible) 180 else 140), label = "themeBtnAlpha"
+    )
+    val visScale by animateFloatAsState(
+        if (simpleAnim || visible) 1f else 0.86f,
+        tween(if (simpleAnim) 0 else if (visible) 200 else 140, easing = FastOutSlowInEasing), label = "themeBtnVisScale"
+    )
     val spin by animateFloatAsState(
         targetValue = if (dark) 180f else 0f,
-        animationSpec = tween(550, easing = FastOutSlowInEasing),
+        animationSpec = tween(if (simpleAnim) 0 else 550, easing = FastOutSlowInEasing),
         label = "themeBtnSpin",
     )
-    val sunAlpha by animateFloatAsState(if (dark) 0f else 1f, tween(320), label = "sunAlpha")
-    val moonAlpha by animateFloatAsState(if (dark) 1f else 0f, tween(320), label = "moonAlpha")
-    val sunRot by animateFloatAsState(if (dark) 140f else 0f, tween(550, easing = FastOutSlowInEasing), label = "sunRot")
-    val moonRot by animateFloatAsState(if (dark) 0f else -140f, tween(550, easing = FastOutSlowInEasing), label = "moonRot")
-    val sunScale by animateFloatAsState(if (dark) 0.55f else 1f, tween(550, easing = FastOutSlowInEasing), label = "sunScale")
-    val moonScale by animateFloatAsState(if (dark) 1f else 0.55f, tween(550, easing = FastOutSlowInEasing), label = "moonScale")
+    val sunAlpha by animateFloatAsState(if (dark) 0f else 1f, tween(if (simpleAnim) 0 else 320), label = "sunAlpha")
+    val moonAlpha by animateFloatAsState(if (dark) 1f else 0f, tween(if (simpleAnim) 0 else 320), label = "moonAlpha")
+    val sunRot by animateFloatAsState(if (dark) 140f else 0f, tween(if (simpleAnim) 0 else 550, easing = FastOutSlowInEasing), label = "sunRot")
+    val moonRot by animateFloatAsState(if (dark) 0f else -140f, tween(if (simpleAnim) 0 else 550, easing = FastOutSlowInEasing), label = "moonRot")
+    val sunScale by animateFloatAsState(if (dark) 0.55f else 1f, tween(if (simpleAnim) 0 else 550, easing = FastOutSlowInEasing), label = "sunScale")
+    val moonScale by animateFloatAsState(if (dark) 1f else 0.55f, tween(if (simpleAnim) 0 else 550, easing = FastOutSlowInEasing), label = "moonScale")
 
     val sunPath = remember {
         PathParser().parsePathString(
@@ -485,6 +507,7 @@ private fun FloatingThemeButton(vm: AppViewModel, dark: Boolean, visible: Boolea
 
 @Composable
 private fun RippleOverlay(vm: AppViewModel) {
+    if (LocalAnimMode.current == AnimMode.Simple) return
     val r = vm.ripple ?: return
     val anim = remember { Animatable(0f) }
     LaunchedEffect(r.id) {
@@ -605,6 +628,10 @@ private fun ConfirmHost(vm: AppViewModel) {
 
 @Composable
 private fun SplashOverlay(opening: Boolean, onFinished: () -> Unit) {
+    if (LocalAnimMode.current == AnimMode.Simple) {
+        SimpleSplashOverlay(opening)
+        return
+    }
     val density = LocalDensity.current
     // Curtain: 700ms p^1.9 expansion from the logo center (matches 5.25 runSplash).
     val reveal = remember { Animatable(0f) }
@@ -848,6 +875,75 @@ private fun SplashOverlay(opening: Boolean, onFinished: () -> Unit) {
                     ),
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+private fun SimpleSplashOverlay(opening: Boolean) {
+    val alpha by animateFloatAsState(
+        targetValue = if (opening) 0f else 1f,
+        animationSpec = tween(160),
+        label = "simpleSplashFade",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { this.alpha = alpha }
+            .background(Color(SPLASH_BG)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Canvas(Modifier.size(84.dp)) {
+                val w = size.width
+                val cx = w / 2f
+                val cy = w / 2f
+                val r = w * (58f / 192f)
+                val stroke = w * (15f / 192f)
+                drawCircle(
+                    color = Color(0x1AFFFFFF),
+                    radius = r,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = stroke),
+                )
+                drawArc(
+                    color = Color(0xFFF97316),
+                    startAngle = -90f,
+                    sweepAngle = 228f / 364.4f * 360f,
+                    useCenter = false,
+                    topLeft = Offset(cx - r, cy - r),
+                    size = Size(r * 2f, r * 2f),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
+                )
+                val hand = Color(0xFFFFE8D6)
+                val hw = w * (9f / 192f)
+                drawLine(hand, Offset(cx, cy - w * (32f / 192f)), Offset(cx, cy), hw, StrokeCap.Round)
+                drawLine(hand, Offset(cx, cy), Offset(cx + w * (24f / 192f), cy + w * (14f / 192f)), hw, StrokeCap.Round)
+                drawCircle(hand, w * (6.5f / 192f), Offset(cx, cy))
+            }
+            BasicText(
+                "工 时",
+                modifier = Modifier.padding(top = 14.dp),
+                style = TextStyle(
+                    color = Color(0xFFF7F1EA),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight(650),
+                    letterSpacing = 17.sp * 0.34f,
+                ),
+            )
+            BasicText(
+                "把每天干了几小时记下来",
+                modifier = Modifier.padding(top = 14.dp),
+                style = TextStyle(
+                    color = Color(0xFFF7F1EA).copy(alpha = 0.40f),
+                    fontSize = 11.5.sp,
+                    letterSpacing = 11.5.sp * 0.10f,
+                ),
+            )
         }
     }
 }
