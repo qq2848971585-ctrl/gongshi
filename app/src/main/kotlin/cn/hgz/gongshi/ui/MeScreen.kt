@@ -1,5 +1,8 @@
 package cn.hgz.gongshi.ui
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -19,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,18 +34,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import cn.hgz.gongshi.AppViewModel
 import cn.hgz.gongshi.BuildConfig
 import cn.hgz.gongshi.Sheet
 import cn.hgz.gongshi.engine.Engine
+import cn.hgz.gongshi.engine.Exporter
+import cn.hgz.gongshi.engine.ImportMode
 import cn.hgz.gongshi.engine.Goal
 import cn.hgz.gongshi.engine.Member
+import cn.hgz.gongshi.widget.RemindService
+import cn.hgz.gongshi.widget.WidgetLarge
+import cn.hgz.gongshi.widget.WidgetMedium
+import cn.hgz.gongshi.widget.WidgetSmall
 
 @Composable
 fun MeScreen(vm: AppViewModel) {
@@ -57,6 +70,38 @@ fun MeScreen(vm: AppViewModel) {
     val remOn = rem?.enabled != false
     val remDays = (rem?.gapDays ?: 3).let { if (it == 3 || it == 5 || it == 7) it else 3 }
     val goal = member?.goal
+    val ctx = LocalContext.current
+    val activity = ctx as? Activity
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importMode by remember { mutableStateOf(ImportMode.MERGE) }
+    var showPinDialog by remember { mutableStateOf(false) }
+
+    val xlsxLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri -> if (uri != null) vm.exportXlsxTo(uri) }
+    val jsonExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> if (uri != null) vm.exportJsonTo(uri) }
+    val csvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> if (uri != null) vm.exportCsvTo(uri) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) vm.importFromUri(uri, importMode) }
+    val notifyPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> if (!granted) vm.showToast("未授予通知权限，可稍后在“通知设置”中开启") }
+
+    fun xlsxFileName(): String {
+        val w = vm.work
+        val y = w.profile.year
+        val memberCount = w.members.size
+        val jobCount = w.activeMember()?.jobs?.size ?: 1
+        val jobName = if (w.isAllJobs()) "全部" else (w.activeJob()?.name ?: "")
+        return "工时记录_$y" +
+            (if (memberCount > 1) "_${w.activeMemberName()}" else "") +
+            (if (jobCount > 1) "_$jobName" else "") + ".xlsx"
+    }
 
     PullRefreshBox(onRefresh = {
         vm.refresh()
@@ -175,6 +220,13 @@ fun MeScreen(vm: AppViewModel) {
                             remDays = remDays,
                             onPick = { g ->
                                 if (g == 0) vm.setRemind(false, 3) else vm.setRemind(true, g)
+                                if (g != 0) {
+                                    if (activity != null) {
+                                        RemindService.askNotifyPermission(activity) { perm -> notifyPermLauncher.launch(perm) }
+                                    } else {
+                                        RemindService.ensureChannel(ctx)
+                                    }
+                                }
                             },
                         )
                     }
@@ -186,7 +238,10 @@ fun MeScreen(vm: AppViewModel) {
                         },
                         divider = false,
                         modifier = Modifier.padding(top = 6.dp),
-                        onClick = { vm.notYet("通知设置将在 M3 版本接入") },
+                        onClick = {
+                            RemindService.ensureChannel(ctx)
+                            PlatformActions.openNotifySettings(ctx)
+                        },
                     )
                 }
 
@@ -246,19 +301,19 @@ fun MeScreen(vm: AppViewModel) {
                     ) {
                         GsButton(
                             "导出 Excel（原表格格式）",
-                            onClick = { vm.notYet("导出 Excel 将在 M3 版本接入") },
+                            onClick = { xlsxLauncher.launch(xlsxFileName()) },
                         )
                         Row2 {
                             GsButton(
                                 "导出 JSON",
-                                onClick = { vm.notYet("导出 JSON 将在 M3 版本接入") },
+                                onClick = { jsonExportLauncher.launch("工时备份_${Engine.today()}.json") },
                                 modifier = Modifier.weight(1f),
                                 style = BtnStyle.Ghost,
                                 small = true,
                             )
                             GsButton(
                                 "导出 CSV",
-                                onClick = { vm.notYet("导出 CSV 将在 M3 版本接入") },
+                                onClick = { csvLauncher.launch(Exporter.csvFileName(vm.work)) },
                                 modifier = Modifier.weight(1f),
                                 style = BtnStyle.Ghost,
                                 small = true,
@@ -267,14 +322,17 @@ fun MeScreen(vm: AppViewModel) {
                         Row2 {
                             GsButton(
                                 "导入 JSON",
-                                onClick = { vm.notYet("导入 JSON 将在 M3 版本接入") },
+                                onClick = { showImportDialog = true },
                                 modifier = Modifier.weight(1f),
                                 style = BtnStyle.Soft,
                                 small = true,
                             )
                             GsButton(
                                 "打印 / PDF",
-                                onClick = { vm.notYet("打印 / PDF 将在 M3 版本接入") },
+                                onClick = {
+                                    val err = PlatformActions.printYear(ctx, vm.work)
+                                    if (err != null) vm.showToast(err)
+                                },
                                 modifier = Modifier.weight(1f),
                                 style = BtnStyle.Ghost,
                                 small = true,
@@ -282,7 +340,7 @@ fun MeScreen(vm: AppViewModel) {
                         }
                         GsButton(
                             "固定到桌面（小部件）",
-                            onClick = { vm.notYet("桌面小部件将在 M3 版本接入") },
+                            onClick = { showPinDialog = true },
                             style = BtnStyle.Soft,
                             small = true,
                         )
@@ -291,7 +349,7 @@ fun MeScreen(vm: AppViewModel) {
                     Row2 {
                         GsButton(
                             "恢复上次备份",
-                            onClick = { vm.notYet("恢复上次备份将在 M3 版本接入") },
+                            onClick = { vm.restoreLastBackup() },
                             modifier = Modifier.weight(1f),
                             style = BtnStyle.Ghost,
                             small = true,
@@ -330,20 +388,20 @@ fun MeScreen(vm: AppViewModel) {
                         title = "隐私政策",
                         subtitle = "了解我们如何处理您的数据与权限",
                         trailing = { MoreArrow("查看 ›") },
-                        onClick = { vm.notYet("隐私政策将在 M3 版本接入") },
+                        onClick = { vm.sheet = Sheet.Privacy },
                     )
                     ListRow(
                         title = "权限说明",
                         subtitle = "查看本应用申请的权限及用途",
                         trailing = { MoreArrow("查看 ›") },
-                        onClick = { vm.notYet("权限说明将在 M3 版本接入") },
+                        onClick = { vm.sheet = Sheet.Permissions },
                     )
                     ListRow(
                         title = "备案信息",
                         subtitle = "本应用为单机离线应用，无需备案",
                         trailing = { MoreArrow("查询 ›") },
                         divider = false,
-                        onClick = { vm.notYet("备案查询将在 M3 版本接入") },
+                        onClick = { vm.sheet = Sheet.Filing },
                     )
                     GsText(
                         "开发者：个人开发者 · 联系邮箱：2856047180@qq.com · 版本 ${BuildConfig.VERSION_NAME}",
@@ -352,6 +410,110 @@ fun MeScreen(vm: AppViewModel) {
                         color = c.fgFaint,
                         lineHeight = 18.sp,
                     )
+                }
+            }
+        }
+    }
+    if (showImportDialog) {
+        Dialog(onDismissRequest = { showImportDialog = false }) {
+            val c2 = gsColors
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(c2.surface)
+                    .border(1.dp, c2.cardBorder, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+            ) {
+                GsText("导入数据", size = 17.sp, color = c2.fg, weight = FontWeight(660))
+                GsText(
+                    "支持 JSON 备份，也能直接读回你那张《工作计时》Excel",
+                    modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+                    size = 12.5.sp,
+                    color = c2.fgDim,
+                )
+                GsText("方式", size = 11.5.sp, color = c2.fgDim, modifier = Modifier.padding(bottom = 6.dp))
+                GsSeg(
+                    options = listOf("合并", "覆盖"),
+                    selectedIndex = if (importMode == ImportMode.MERGE) 0 else 1,
+                    onSelect = { importMode = if (it == 0) ImportMode.MERGE else ImportMode.REPLACE },
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+                GsText(
+                    "合并：同一天以导入文件为准，发薪记录按「日期+金额」去重；覆盖：清空现有数据后整份替换（个人信息保留）。",
+                    size = 11.5.sp,
+                    color = c2.fgFaint,
+                    lineHeight = 18.sp,
+                )
+                Column(Modifier.padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GsButton(
+                        "选择 JSON / Excel 文件…",
+                        onClick = {
+                            showImportDialog = false
+                            importLauncher.launch(arrayOf(
+                                "application/json",
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                "application/octet-stream",
+                                "text/plain",
+                                "*/*",
+                            ))
+                        },
+                    )
+                    GsButton(
+                        "取消",
+                        onClick = { showImportDialog = false },
+                        style = BtnStyle.Line,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showPinDialog) {
+        Dialog(onDismissRequest = { showPinDialog = false }) {
+            val c2 = gsColors
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(c2.surface)
+                    .border(1.dp, c2.cardBorder, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+            ) {
+                GsText("固定到桌面（小部件）", size = 17.sp, color = c2.fg, weight = FontWeight(660))
+                GsText(
+                    "选择小部件尺寸，系统会弹出添加确认；若设备不支持，可长按桌面 → 小部件 → 工时。",
+                    modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
+                    size = 12.5.sp,
+                    color = c2.fgDim,
+                    lineHeight = 19.sp,
+                )
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        Triple("2×2 小部件", WidgetSmall::class.java, "今日工时 + 8 / 11 快捷"),
+                        Triple("4×2 小部件", WidgetMedium::class.java, "今日工时 + 月度进度 + 6 个快捷小时"),
+                        Triple("4×4 小部件", WidgetLarge::class.java, "全年环形图 + 输入… + 6 个快捷小时"),
+                    ).forEach { (label, cls, desc) ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(c2.surface2)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    showPinDialog = false
+                                    val err = if (activity != null) PlatformActions.requestPinWidget(activity, cls) else "请长按桌面手动添加小部件"
+                                    vm.showToast(err ?: "请按系统提示添加小部件")
+                                }
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                        ) {
+                            GsText(label, size = 14.sp, color = c2.fg, weight = FontWeight.SemiBold)
+                            GsText(desc, modifier = Modifier.padding(top = 2.dp), size = 11.5.sp, color = c2.fgDim)
+                        }
+                    }
+                    GsButton("取消", onClick = { showPinDialog = false }, style = BtnStyle.Line, small = true)
                 }
             }
         }

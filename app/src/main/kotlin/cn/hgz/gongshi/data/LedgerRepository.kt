@@ -51,6 +51,11 @@ class LedgerRepository(private val db: GongshiDatabase) {
         result to current
     }
 
+    /** Delete every row (used by 清除全部本地数据). */
+    suspend fun clearAll() {
+        db.withTransaction { replaceAll(StateRows(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null)) }
+    }
+
     private suspend fun loadStateInTransaction(): WorkState? {
         val rows = StateRows(
             members = dao.members(),

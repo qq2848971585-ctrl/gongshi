@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -246,9 +247,9 @@ private fun SheetContent(vm: AppViewModel, sheet: Sheet) {
         Sheet.Rates -> RatesSheet(vm)
         Sheet.Pay -> PaySheet(vm)
         Sheet.Ded -> DedSheet(vm)
-        Sheet.Privacy -> PlaceholderSheet(vm, "隐私政策")
-        Sheet.Permissions -> PlaceholderSheet(vm, "权限说明")
-        Sheet.Filing -> PlaceholderSheet(vm, "备案信息")
+        Sheet.Privacy -> PrivacySheet(vm)
+        Sheet.Permissions -> PermissionsSheet(vm)
+        Sheet.Filing -> FilingSheet(vm)
     }
 }
 
@@ -283,10 +284,115 @@ private fun FieldLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun PlaceholderSheet(vm: AppViewModel, title: String) {
-    SheetTitle(title, "该内容将在 M3 版本完整接入。")
+private fun PrivacySheet(vm: AppViewModel) {
+    SheetTitle("隐私政策", "更新日期：2026 年 12 月 28 日 · 生效日期：2026 年 12 月 28 日")
+    PrivacyPolicyBody()
     SheetActions {
-        GsButton("我知道了", onClick = { vm.closeSheet() }, modifier = Modifier.weight(1f))
+        GsButton(
+            "清除全部本地数据",
+            onClick = {
+                vm.askConfirm(
+                    title = "清除全部本地数据",
+                    message = "清除全部本地数据？\n包括工时记录、成员信息及隐私同意记录，此操作不可撤销。",
+                    confirmText = "继续",
+                    danger = true,
+                ) {
+                    vm.askConfirm(
+                        title = "再次确认",
+                        message = "再确认一次：全部数据将被永久删除，建议先导出备份。",
+                        confirmText = "永久删除",
+                        danger = true,
+                    ) {
+                        vm.wipeAllLocalData()
+                    }
+                }
+            },
+            modifier = Modifier.weight(1f),
+            style = BtnStyle.Danger,
+            small = true,
+        )
+        GsButton("我知道了", onClick = { vm.closeSheet() }, modifier = Modifier.weight(1f), small = true)
+    }
+}
+
+@Composable
+private fun PermissionsSheet(vm: AppViewModel) {
+    val c = gsColors
+    val ctx = LocalContext.current
+    SheetTitle("权限说明", "本应用仅申请实现对应功能所必需的权限，拒绝不影响基础记账")
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PermissionRow("通知", "仅在您主动开启“断记提醒”时申请，用于发送本地提醒通知", "否")
+        PermissionRow("开机启动", "重启后恢复本地断记提醒调度与小部件刷新", "否")
+        PermissionRow("振动", "按键、提醒等操作反馈", "否")
+        PermissionRow("文件导出 / 导入", "通过 Android 系统文件选择器（SAF）由您主动选择文件，不申请存储权限", "否")
+        PermissionRow("网络", "6.0 不申请 INTERNET 权限，不含 WebView、本机回环服务或联网 SDK", "不申请")
+    }
+    GsText(
+        "以上权限均不会用于收集、上传与功能无关的个人信息。您可以在系统设置中随时管理权限；拒绝通知等权限后，仍可正常使用记账、日历、统计、导出等基础功能。",
+        modifier = Modifier.padding(bottom = 6.dp),
+        size = 12.sp,
+        color = c.fgDim,
+        lineHeight = 19.sp,
+    )
+    SheetActions {
+        GsButton(
+            "系统设置",
+            onClick = { PlatformActions.openAppSettings(ctx) },
+            modifier = Modifier.weight(1f),
+            style = BtnStyle.Line,
+            small = true,
+        )
+        GsButton("我知道了", onClick = { vm.closeSheet() }, modifier = Modifier.weight(1f), small = true)
+    }
+}
+
+@Composable
+private fun PermissionRow(name: String, use: String, required: String) {
+    val c = gsColors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(c.surface2)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            GsText(name, size = 13.5.sp, color = c.fg, weight = FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            GsText("必需：$required", size = 11.sp, color = c.accentInk, weight = FontWeight.SemiBold)
+        }
+        GsText(use, modifier = Modifier.padding(top = 3.dp), size = 12.sp, color = c.fgDim, lineHeight = 18.sp)
+    }
+}
+
+@Composable
+private fun FilingSheet(vm: AppViewModel) {
+    val c = gsColors
+    val ctx = LocalContext.current
+    SheetTitle("备案信息", "应用名称：工时　包名：cn.hgz.gongshi")
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.surface2)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        GsText("本应用为单机离线应用，无需备案。", size = 14.sp, color = c.fg, weight = FontWeight.SemiBold)
+        GsText("备案查询：https://beian.miit.gov.cn/", size = 12.5.sp, color = c.fgDim)
+    }
+    SheetActions {
+        GsButton(
+            "查询",
+            onClick = {
+                val err = PlatformActions.openExternalUrl(ctx, "https://beian.miit.gov.cn/")
+                if (err != null) vm.showToast(err)
+            },
+            modifier = Modifier.weight(1f),
+            style = BtnStyle.Line,
+            small = true,
+        )
+        GsButton("我知道了", onClick = { vm.closeSheet() }, modifier = Modifier.weight(1f), small = true)
     }
 }
 

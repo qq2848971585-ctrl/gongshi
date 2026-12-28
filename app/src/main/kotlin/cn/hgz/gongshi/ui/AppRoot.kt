@@ -108,19 +108,26 @@ fun AppRoot(vm: AppViewModel) {
     var splashVisible by remember { mutableStateOf(true) }
     var splashOpening by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = vm.sheet != null) { vm.closeSheet() }
+    val mainReady = vm.loaded && vm.privacyAccepted && !vm.migrationRequired
+    BackHandler(enabled = mainReady && vm.sheet != null) { vm.closeSheet() }
 
     GsThemeProvider(dark = dark, accent = vm.accent) {
         val c = gsColors
         Box(Modifier.fillMaxSize().background(c.bg)) {
-            if (vm.loaded) {
-                MainScaffold(vm, dark)
-                SheetHost(vm)
-                RippleOverlay(vm)
-                ToastHost(vm)
-                ConfirmHost(vm)
+            if (!vm.privacyAccepted) {
+                PrivacyGate(vm)
+            } else if (vm.loaded) {
+                if (vm.migrationRequired) {
+                    MigrationWizard(vm)
+                } else {
+                    MainScaffold(vm, dark)
+                    SheetHost(vm)
+                    RippleOverlay(vm)
+                    ConfirmHost(vm)
+                }
             }
-            if (splashVisible) {
+            ToastHost(vm)
+            if (splashVisible && mainReady) {
                 SplashOverlay(
                     opening = splashOpening,
                     onFinished = { splashVisible = false },
@@ -128,15 +135,18 @@ fun AppRoot(vm: AppViewModel) {
             }
         }
 
-        if (splashVisible) {
-            LaunchedEffect(vm.loaded) {
-                if (!vm.loaded) return@LaunchedEffect
-                val elapsed = SystemClock.uptimeMillis() - splashStart
-                val remain = (560L - elapsed).coerceAtLeast(0L)
-                if (remain > 0) delay(remain)
-                splashOpening = true
-                delay(620)
-                splashVisible = false
+        LaunchedEffect(mainReady) {
+            if (!mainReady) return@LaunchedEffect
+            val elapsed = SystemClock.uptimeMillis() - splashStart
+            val remain = (560L - elapsed).coerceAtLeast(0L)
+            if (remain > 0) delay(remain)
+            splashOpening = true
+            delay(620)
+            splashVisible = false
+        }
+        LaunchedEffect(mainReady, splashVisible, vm.pendingRoute) {
+            if (mainReady && !splashVisible && vm.pendingRoute != null) {
+                vm.consumePendingRoute()
             }
         }
     }

@@ -1,7 +1,9 @@
 package cn.hgz.gongshi
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
+import android.net.Uri
 import android.content.res.Configuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -17,7 +19,9 @@ import cn.hgz.gongshi.engine.Backup
 import cn.hgz.gongshi.engine.COST_NAMES
 import cn.hgz.gongshi.engine.DayRecord
 import cn.hgz.gongshi.engine.Engine
+import cn.hgz.gongshi.engine.Exporter
 import cn.hgz.gongshi.engine.Goal
+import cn.hgz.gongshi.engine.ImportMode
 import cn.hgz.gongshi.engine.JCOLORS
 import cn.hgz.gongshi.engine.Job
 import cn.hgz.gongshi.engine.MCOLORS
@@ -25,10 +29,14 @@ import cn.hgz.gongshi.engine.Member
 import cn.hgz.gongshi.engine.Payout
 import cn.hgz.gongshi.engine.Deduction
 import cn.hgz.gongshi.engine.Rate
+import cn.hgz.gongshi.engine.XlsxReader
 import cn.hgz.gongshi.engine.Remind
 import cn.hgz.gongshi.engine.WorkState
 import cn.hgz.gongshi.engine.defaultJob
 import cn.hgz.gongshi.engine.defaultState
+import cn.hgz.gongshi.widget.RemindService
+import cn.hgz.gongshi.widget.WidgetProvider
+import cn.hgz.gongshi.widget.WidgetStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job as CoroutineJob
@@ -39,6 +47,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.io.File
 import java.time.LocalDate
 import java.time.Instant
 import kotlin.math.floor
@@ -85,7 +95,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var data by mutableStateOf(AppData(defaultState(), 0L))
         private set
+    var privacyAccepted by mutableStateOf(prefs.getBoolean(LegacyMigration.KEY_PRIVACY, false))
+        private set
+    var migrationRequired by mutableStateOf(false)
+        private set
+    var pendingRoute by mutableStateOf<String?>(null)
     private var rev = 0L
+    private var lastCommittedRaw: String = ""
+    private var lastHasData: Boolean = false
+    private val backupFile = File(application.filesDir, "last_backup.json")
+    private val appCtx: Context get() = getApplication<Application>().applicationContext
     var accent by mutableStateOf("amber")
         private set
     var themePref by mutableStateOf("auto")
@@ -132,6 +151,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             data = AppData(st, ++rev)
             calYear = LocalDate.now().year
             calMonth = LocalDate.now().monthValue
+            lastCommittedRaw = Backup.export(st)
+            lastHasData = dataWeight(st) > 0
+            migrationRequired = LegacyMigration.needsMigration(appCtx)
             loaded = true
             if (loadedState == null) {
                 val snapshot = snapshotOf(st)
@@ -139,7 +161,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     saveMutex.withLock { runCatching { repository.saveState(snapshot) } }
                 }
             }
+            onMainReady()
         }
+    }
+
+    private fun dataWeight(st: WorkState): Int {
+        var n = 0
+        for (m in st.members) for (j in m.jobs) {
+            n += j.days.size + j.payouts.size + j.deductions.size
+        }
+        return n
     }
 
     override fun onCleared() {
@@ -153,8 +184,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun commit() {
         val w = work
         w.meta.updatedAt = Instant.now().toString()
+        val raw = Backup.export(w)
+        if (lastHasData && lastCommittedRaw.isNotEmpty() && lastCommittedRaw != raw) {
+            runCatching { backupFile.writeText(lastCommittedRaw) }
+        }
+        val snapshot = runCatching { Backup.parseBackup(raw) }.getOrElse { w }
+        lastCommittedRaw = raw
+        lastHasData = dataWeight(w) > 0
         data = AppData(w, ++rev)
-        val snapshot = snapshotOf(w)
         scope.launch {
             saveMutex.withLock {
                 withContext(Dispatchers.IO) {
@@ -162,6 +199,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        syncWidgetSnapshot()
     }
 
     private fun recompute() {
@@ -252,6 +290,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (fromDark == nextDark) {
             themePref = pref
             prefs.edit().putString("theme", pref).apply()
+            syncWidgetSnapshot()
             return
         }
         val bg = if (nextDark) Color(0xFF16120F) else Color(0xFFFBF7F2)
@@ -262,6 +301,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             delay(320)
             themePref = pref
             prefs.edit().putString("theme", pref).apply()
+            syncWidgetSnapshot()
             delay(40)
             if (ripple?.id == rid) ripple = null
         }
@@ -764,6 +804,312 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         work.meta.remind = if (enabled) Remind(enabled = true, gapDays = gapDays) else Remind(enabled = false, gapDays = 3)
         commit()
         showToast(if (enabled) "连续 $gapDays 天没记就提醒你" else "已关闭断记提醒")
+    }
+
+    // ---------------- M3: privacy / migration / widgets / SAF / backup ----------------
+
+    private fun systemDarkForWidget(): Boolean = when (themePref) {
+        "dark" -> true
+        "light" -> false
+        else -> systemDarkNow()
+    }
+
+    fun syncWidgetSnapshot() {
+        if (!loaded && lastCommittedRaw.isEmpty()) return
+        try {
+            val json = WidgetStore.buildSnapshotJson(work, accent, systemDarkForWidget())
+            WidgetStore.putSnapshot(appCtx, json)
+            WidgetProvider.refreshAll(appCtx)
+        } catch (_: Throwable) {}
+    }
+
+    private fun applyPendingWidgetAdds(): Int {
+        if (!loaded) return 0
+        val raw = WidgetStore.takePending(appCtx)
+        if (raw.isBlank() || raw == "[]") return 0
+        val arr = try { JSONArray(raw) } catch (_: Exception) { return 0 }
+        if (arr.length() == 0) return 0
+        val w = work
+        if (w.isAllJobs()) {
+            val j = Engine.jobs(w).firstOrNull() ?: return 0
+            w.meta.activeJob = j.id
+        }
+        val job = w.activeJob() ?: Engine.jobs(w).firstOrNull() ?: return 0
+        val dateRe = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+        var n = 0
+        for (i in 0 until arr.length()) {
+            val q = arr.optJSONObject(i) ?: continue
+            val date = q.optString("date", "")
+            if (!dateRe.matches(date)) continue
+            val op = q.optString("op", "add")
+            val h = q.optDouble("h", 0.0)
+            val cur = job.days[date]
+            val curH = cur?.hours ?: 0.0
+            val v = Engine.sanitize(if (op == "set") h else curH + h)
+            if (v <= 0.0 && (cur?.note ?: "").isEmpty()) job.days.remove(date)
+            else job.days[date] = DayRecord(hours = v, note = cur?.note ?: "")
+            n++
+        }
+        if (n > 0) {
+            commit()
+            showToast("已合并小部件里记的 $n 笔")
+        }
+        return n
+    }
+
+    private fun onMainReady() {
+        if (!loaded || !privacyAccepted || migrationRequired) return
+        applyPendingWidgetAdds()
+        syncWidgetSnapshot()
+        try { RemindService.maybeNotify(appCtx) } catch (_: Throwable) {}
+    }
+
+    fun onAppResume() {
+        if (!loaded) return
+        if (privacyAccepted && !migrationRequired) {
+            applyPendingWidgetAdds()
+            WidgetProvider.refreshAll(appCtx)
+            try { RemindService.maybeNotify(appCtx) } catch (_: Throwable) {}
+        }
+    }
+
+    fun acceptPrivacy() {
+        prefs.edit().putBoolean(LegacyMigration.KEY_PRIVACY, true).apply()
+        privacyAccepted = true
+        migrationRequired = LegacyMigration.needsMigration(appCtx)
+        onMainReady()
+    }
+
+    private fun applyMigrationSettings(settings: LegacyMigration.Settings) {
+        accent = settings.accent
+        themePref = settings.themePref
+        prefs.edit()
+            .putString("accent", settings.accent)
+            .putString("theme", settings.themePref)
+            .apply()
+        work.meta.accent = settings.accent
+        work.meta.remind = settings.remind
+    }
+
+    private fun finishMigration() {
+        LegacyMigration.markMigrationDone(appCtx)
+        LegacyMigration.markPendingDelete(appCtx)
+        migrationRequired = false
+        commit()
+        onMainReady()
+    }
+
+    fun completeMigrationWithImport(text0: String) {
+        val text = text0.removePrefix("\uFEFF")
+        val res = try {
+            Backup.importJson(work, text, ImportMode.REPLACE)
+        } catch (e: Exception) {
+            showToast(importErrorMessage(e))
+            return
+        }
+        val settings = LegacyMigration.resolveSettings(appCtx, text)
+        applyMigrationSettings(settings)
+        calYear = work.profile.year
+        calMonth = LocalDate.now().monthValue
+        finishMigration()
+        showToast(importResultMessage(res))
+    }
+
+    fun completeMigrationEmpty() {
+        val settings = LegacyMigration.resolveSettings(appCtx, null)
+        applyMigrationSettings(settings)
+        finishMigration()
+        showToast("已跳过旧数据迁移")
+    }
+
+    fun migrationImportUri(uri: Uri) {
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    appCtx.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                }.getOrNull()
+            }
+            if (text == null) showToast("读取文件失败")
+            else completeMigrationWithImport(text)
+        }
+    }
+
+    private fun importResultMessage(r: cn.hgz.gongshi.engine.ImportResult): String = when (r.kind) {
+        "members" -> "导入完成：${r.members} 个成员 · ${r.days} 天记录"
+        "jobs" -> "导入完成：${r.jobs} 个单位 · ${r.days} 天记录"
+        else -> "导入完成：${r.days} 天 · ${r.payouts} 笔发薪" +
+            (if (r.deductions > 0) " · ${r.deductions} 笔扣款" else "")
+    }
+
+    private fun importErrorMessage(e: Exception): String {
+        val m = e.message ?: ""
+        return if (m.contains("备份")) m else "JSON 解析失败：" + m.take(40)
+    }
+
+    fun importFromUri(uri: Uri, mode: ImportMode) {
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching { appCtx.contentResolver.openInputStream(uri)?.use { it.readBytes() } }.getOrNull()
+            }
+            if (bytes == null) { showToast("读取文件失败"); return@launch }
+            val isZip = bytes.size >= 2 && bytes[0] == 0x50.toByte() && bytes[1] == 0x4B.toByte()
+            if (isZip) {
+                try {
+                    val wb = XlsxReader.parseWorkbook(bytes)
+                    val got = XlsxReader.extract(wb)
+                    if (!ensureWritable()) return@launch
+                    val (nd, np) = Backup.applyXlsx(work, got, mode)
+                    commit()
+                    showToast("从 Excel 读入 $nd 天 · $np 笔发薪")
+                } catch (e: Exception) {
+                    showToast("导入失败：" + (e.message ?: ""))
+                }
+            } else {
+                val text = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
+                try {
+                    val res = Backup.importJson(work, text, mode)
+                    calYear = work.profile.year
+                    calMonth = LocalDate.now().monthValue
+                    commit()
+                    showToast(importResultMessage(res))
+                } catch (e: Exception) {
+                    showToast(importErrorMessage(e))
+                }
+            }
+        }
+    }
+
+    private suspend fun writeUri(uri: Uri, bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val out = appCtx.contentResolver.openOutputStream(uri, "w") ?: error("无法写入")
+            out.use { it.write(bytes) }
+        }.isSuccess
+    }
+
+    fun exportJsonTo(uri: Uri) {
+        val text = Backup.export(work)
+        scope.launch {
+            val ok = writeUri(uri, text.toByteArray(Charsets.UTF_8))
+            showToast(if (ok) "JSON 已导出" else "导出失败")
+        }
+    }
+
+    fun exportCsvTo(uri: Uri) {
+        val text = Exporter.buildCsv(work)
+        scope.launch {
+            val ok = writeUri(uri, text.toByteArray(Charsets.UTF_8))
+            showToast(if (ok) "CSV 已导出（Excel 可直接打开）" else "导出失败")
+        }
+    }
+
+    fun exportXlsxTo(uri: Uri) {
+        val state = snapshotOf(work)
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val tpl = appCtx.assets.open("template.xlsx").use { it.readBytes() }
+                    Exporter.buildTemplateXlsx(state, tpl)
+                }.getOrNull()
+            }
+            if (bytes == null) { showToast("导出失败"); return@launch }
+            val ok = writeUri(uri, bytes)
+            val kb = (bytes.size + 1023) / 1024
+            showToast(if (ok) "已导出 Excel（$kb KB，7 个工作表）" else "导出失败")
+        }
+    }
+
+    fun restoreLastBackup() {
+        scope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { if (backupFile.exists()) backupFile.readText() else null }.getOrNull()
+            }
+            if (raw.isNullOrEmpty()) { showToast("没有可恢复的备份"); return@launch }
+            val st = try { Backup.parseBackup(raw) } catch (_: Exception) { showToast("备份文件读不出来"); return@launch }
+            val n = dataWeight(st)
+            if (n <= 0) { showToast("备份里也是空的"); return@launch }
+            askConfirm(
+                title = "恢复上次备份",
+                message = "用上一次自动备份覆盖当前数据？\n备份里有 $n 条记录。",
+                confirmText = "恢复",
+                danger = true,
+            ) {
+                performRestore(st, raw, n)
+            }
+        }
+    }
+
+    private fun performRestore(st: WorkState, raw: String, n: Int) {
+        data = AppData(st, ++rev)
+        lastCommittedRaw = Backup.export(st)
+        lastHasData = dataWeight(st) > 0
+        calYear = st.profile.year
+        calMonth = LocalDate.now().monthValue
+        st.meta.accent?.let { a ->
+            if (a in ACCENT_IDS) {
+                accent = a
+                prefs.edit().putString("accent", a).apply()
+            }
+        }
+        scope.launch {
+            saveMutex.withLock {
+                withContext(Dispatchers.IO) { runCatching { repository.saveState(st) } }
+            }
+        }
+        syncWidgetSnapshot()
+        showToast("已恢复 $n 条记录")
+    }
+
+    /** 清除全部本地数据（含隐私同意记录、设置、自动备份和小部件缓存），旧 WebView 仅标记待下次冷启动清理。 */
+    fun wipeAllLocalData() {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                saveMutex.withLock {
+                    runCatching { repository.clearAll() }
+                }
+                runCatching { if (backupFile.exists()) backupFile.delete() }
+                val hadLegacy = LegacyMigration.hasLegacyData(appCtx)
+                prefs.edit().clear().apply()
+                appCtx.getSharedPreferences("gongshi_widget", Context.MODE_PRIVATE).edit().clear().apply()
+                appCtx.getSharedPreferences("gongshi_remind", Context.MODE_PRIVATE).edit().clear().apply()
+                if (hadLegacy) LegacyMigration.markPendingDelete(appCtx)
+            }
+            val st = defaultState()
+            data = AppData(st, ++rev)
+            lastCommittedRaw = Backup.export(st)
+            lastHasData = false
+            accent = "amber"
+            themePref = "auto"
+            privacyAccepted = false
+            migrationRequired = false
+            sheet = null
+            confirm = null
+            page = 0
+            chartOpen = false
+            calYear = LocalDate.now().year
+            calMonth = LocalDate.now().monthValue
+            calMode = "cal"
+            filter = "all"
+            calSelecting = false
+            selectedDates = emptySet()
+            selVal = ""
+            try { appCtx.getSystemService(NotificationManager::class.java)?.cancel(0x1e1f) } catch (_: Exception) {}
+            WidgetProvider.refreshAll(appCtx)
+        }
+    }
+
+    fun handleRoute(route: String?) {
+        if (!route.isNullOrEmpty()) pendingRoute = route
+    }
+
+    fun consumePendingRoute() {
+        val route = pendingRoute ?: return
+        pendingRoute = null
+        when (route) {
+            "add" -> { page = 0; sheet = Sheet.Keypad(Engine.today()) }
+            "wage" -> page = 3
+            "cal" -> page = 1
+            "stat" -> page = 2
+        }
     }
 
     fun resetData() {
