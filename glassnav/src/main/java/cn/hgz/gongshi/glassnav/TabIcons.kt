@@ -73,3 +73,6 @@ internal object TabIcons {
         return b.build()
     }
 }
+
+/** Public access for the native 6.0 Compose UI. */
+val GongshiTabIcons: List<ImageVector> get() = TabIcons.all

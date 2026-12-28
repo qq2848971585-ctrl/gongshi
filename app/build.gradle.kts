@@ -63,6 +63,7 @@ dependencies {
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:1.13.0")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("io.github.kyant0:backdrop:2.0.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation(kotlin("test"))
     testImplementation("org.robolectric:robolectric:4.18.1")
