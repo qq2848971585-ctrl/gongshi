@@ -2,6 +2,7 @@ package cn.hgz.gongshi.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -47,9 +48,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -130,12 +133,36 @@ fun GsAnnotatedText(
     )
 }
 
+/** -1 = waiting behind splash curtain; 1 = splash curtain rising stagger; 2 = normal page entrance. */
+val LocalRiseTrigger = compositionLocalOf { 2 }
+
 @Composable
 fun rememberRise(index: Int): Float {
+    val trigger = LocalRiseTrigger.current
     val anim = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        if (index > 0) delay((index * 45).coerceAtMost(280).toLong())
-        anim.animateTo(1f, tween(durationMillis = 300, easing = FastOutSlowInEasing))
+    // A card composed while the splash is waiting records -2 and only starts when the curtain begins.
+    // Once started, later trigger changes (e.g. 1 -> 2 when splash is removed) never restart it.
+    var effective by remember { mutableIntStateOf(if (trigger >= 0) trigger else -2) }
+    LaunchedEffect(trigger) {
+        if (effective == -2 && trigger >= 0) effective = trigger
+    }
+    LaunchedEffect(effective, index) {
+        when {
+            effective == -2 -> anim.snapTo(0f)
+            effective == 1 -> {
+                anim.snapTo(0f)
+                delay((250 + index * 60).coerceAtMost(760).toLong())
+                anim.animateTo(
+                    1f,
+                    tween(460, easing = CubicBezierEasing(0.22f, 0.9f, 0.28f, 1f)),
+                )
+            }
+            else -> {
+                anim.snapTo(0f)
+                if (index > 0) delay((index * 35).coerceAtMost(140).toLong())
+                anim.animateTo(1f, tween(durationMillis = 300, easing = FastOutSlowInEasing))
+            }
+        }
     }
     return anim.value
 }
@@ -145,7 +172,7 @@ fun riseModifier(index: Int): Modifier {
     val v = rememberRise(index)
     return Modifier.graphicsLayer {
         alpha = v
-        translationY = (1f - v) * 16.dp.toPx()
+        translationY = (1f - v) * 18.dp.toPx()
     }
 }
 

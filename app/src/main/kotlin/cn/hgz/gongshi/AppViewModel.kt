@@ -246,9 +246,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val id = System.nanoTime()
         ripple = RippleSpec(id, targetBg)
         scope.launch {
-            delay(320)
+            delay(400)
             apply()
-            delay(40)
+            delay(300)
             if (ripple?.id == id) ripple = null
         }
     }
@@ -265,12 +265,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val rid = System.nanoTime()
         ripple = RippleSpec(rid, bg, ox, oy)
         scope.launch {
-            delay(320)
+            delay(400)
+            if (ripple?.id != rid) return@launch
             accent = id
             work.meta.accent = id
             prefs.edit().putString("accent", id).apply()
             commit()
-            delay(40)
+            delay(300)
             if (ripple?.id == rid) ripple = null
         }
     }
@@ -298,11 +299,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val rid = System.nanoTime()
         ripple = RippleSpec(rid, bg, ox, oy)
         scope.launch {
-            delay(320)
+            delay(400)
+            if (ripple?.id != rid) return@launch
             themePref = pref
             prefs.edit().putString("theme", pref).apply()
             syncWidgetSnapshot()
-            delay(40)
+            delay(300)
             if (ripple?.id == rid) ripple = null
         }
     }

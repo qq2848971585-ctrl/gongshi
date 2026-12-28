@@ -1,11 +1,12 @@
 package cn.hgz.gongshi.ui
 
 import android.app.Activity
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
@@ -20,6 +21,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,10 +34,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +68,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -80,7 +87,9 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.pow
 
 private const val SPLASH_BG = 0xFF141010
 private const val SPLASH_GLOW = 0xFFF97316
@@ -104,12 +113,18 @@ fun AppRoot(vm: AppViewModel) {
         }
     }
 
-    val splashStart = remember { SystemClock.uptimeMillis() }
     var splashVisible by remember { mutableStateOf(true) }
     var splashOpening by remember { mutableStateOf(false) }
 
     val mainReady = vm.loaded && vm.privacyAccepted && !vm.migrationRequired
     BackHandler(enabled = mainReady && vm.sheet != null) { vm.closeSheet() }
+
+    val riseTrigger = when {
+        !mainReady -> 2
+        splashVisible && !splashOpening -> -1
+        splashVisible && splashOpening -> 1
+        else -> 2
+    }
 
     GsThemeProvider(dark = dark, accent = vm.accent) {
         val c = gsColors
@@ -120,7 +135,9 @@ fun AppRoot(vm: AppViewModel) {
                 if (vm.migrationRequired) {
                     MigrationWizard(vm)
                 } else {
-                    MainScaffold(vm, dark)
+                    CompositionLocalProvider(LocalRiseTrigger provides riseTrigger) {
+                        MainScaffold(vm, dark)
+                    }
                     SheetHost(vm)
                     RippleOverlay(vm)
                     ConfirmHost(vm)
@@ -137,11 +154,10 @@ fun AppRoot(vm: AppViewModel) {
 
         LaunchedEffect(mainReady) {
             if (!mainReady) return@LaunchedEffect
-            val elapsed = SystemClock.uptimeMillis() - splashStart
-            val remain = (560L - elapsed).coerceAtLeast(0L)
-            if (remain > 0) delay(remain)
+            // Let the 600ms logo breath play completely before opening the curtain.
+            delay(600L)
             splashOpening = true
-            delay(620)
+            delay(780L)
             splashVisible = false
         }
         LaunchedEffect(mainReady, splashVisible, vm.pendingRoute) {
@@ -164,11 +180,35 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
             if (vm.page != p) vm.page = p
         }
     }
+    val pageEase = remember { CubicBezierEasing(0.22f, 0.61f, 0.36f, 1f) }
+    val farAnim = remember { Animatable(1f) }
+    var farDir by remember { mutableIntStateOf(0) }
     LaunchedEffect(vm.page) {
-        if (pagerState.currentPage != vm.page) {
-            pagerState.scrollToPage(vm.page)
+        val target = vm.page
+        val cur = pagerState.currentPage
+        if (target != cur) {
+            val dist = abs(target - cur)
+            if (dist <= 1) {
+                pagerState.animateScrollToPage(
+                    target,
+                    animationSpec = tween(320, easing = pageEase),
+                )
+            } else {
+                val dir = if (target > cur) 1 else -1
+                farDir = dir
+                pagerState.scrollToPage(target)
+                farAnim.snapTo(0f)
+                farAnim.animateTo(1f, tween(300, easing = pageEase))
+                farDir = 0
+            }
         }
     }
+    val pagerFling = PagerDefaults.flingBehavior(
+        state = pagerState,
+        pagerSnapDistance = PagerSnapDistance.atMost(1),
+        snapAnimationSpec = tween(300, easing = pageEase),
+        snapPositionalThreshold = 0.28f,
+    )
 
     val pushed = vm.sheet != null
     val contentScale by animateFloatAsState(
@@ -198,14 +238,33 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
                 userScrollEnabled = !pushed,
-                beyondViewportPageCount = 1,
+                beyondViewportPageCount = 2,
+                flingBehavior = pagerFling,
             ) { page ->
-                when (page) {
-                    0 -> HomeScreen(vm)
-                    1 -> CalendarScreen(vm)
-                    2 -> StatsScreen(vm)
-                    3 -> WageScreen(vm)
-                    else -> MeScreen(vm)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val off = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                .let { if (it.isNaN()) 0f else it }
+                            val a = abs(off).coerceIn(0f, 1f)
+                            val s = 1f - 0.03f * a
+                            val jumpAlpha = if (farDir != 0) 0.45f + 0.55f * farAnim.value else 1f
+                            alpha = (1f - 0.12f * a) * jumpAlpha
+                            scaleX = s
+                            scaleY = s
+                            translationX = if (farDir != 0 && page == pagerState.currentPage) {
+                                farDir * size.width * 0.18f * (1f - farAnim.value)
+                            } else 0f
+                        }
+                ) {
+                    when (page) {
+                        0 -> HomeScreen(vm)
+                        1 -> CalendarScreen(vm)
+                        2 -> StatsScreen(vm)
+                        3 -> WageScreen(vm)
+                        else -> MeScreen(vm)
+                    }
                 }
             }
         }
@@ -282,23 +341,22 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
                 .padding(end = 16.dp, bottom = 98.dp),
             contentAlignment = Alignment.BottomEnd,
         ) {
-            AnimatedVisibility(
-                visible = !pushed,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(140)),
-            ) {
-                FloatingThemeButton(vm = vm, dark = dark)
-            }
+            FloatingThemeButton(vm = vm, dark = dark, visible = !pushed)
         }
     }
 }
 
 @Composable
-private fun FloatingThemeButton(vm: AppViewModel, dark: Boolean) {
+private fun FloatingThemeButton(vm: AppViewModel, dark: Boolean, visible: Boolean) {
     val c = gsColors
     val view = LocalView.current
     var center by remember { mutableStateOf(Offset.Zero) }
     var placed by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(if (pressed) 0.90f else 1f, tween(120), label = "themeBtnPress")
+    val visAlpha by animateFloatAsState(if (visible) 1f else 0f, tween(if (visible) 180 else 140), label = "themeBtnAlpha")
+    val visScale by animateFloatAsState(if (visible) 1f else 0.86f, tween(if (visible) 200 else 140, easing = FastOutSlowInEasing), label = "themeBtnVisScale")
     val spin by animateFloatAsState(
         targetValue = if (dark) 180f else 0f,
         animationSpec = tween(550, easing = FastOutSlowInEasing),
@@ -329,14 +387,21 @@ private fun FloatingThemeButton(vm: AppViewModel, dark: Boolean) {
                 placed = true
             }
             .size(46.dp)
-            .graphicsLayer { rotationZ = spin }
+            .graphicsLayer {
+                rotationZ = spin
+                val sc = pressScale * visScale
+                scaleX = sc
+                scaleY = sc
+                alpha = visAlpha
+            }
             .shadow(6.dp, RoundedCornerShape(50), clip = false)
             .clip(RoundedCornerShape(50))
             .background(c.surface)
             .border(1.dp, c.line, RoundedCornerShape(50))
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
+                enabled = visible,
             ) {
                 val nextDark = !dark
                 val p = if (placed) center else Offset(view.width / 2f, view.height / 2f)
@@ -401,7 +466,7 @@ private fun RippleOverlay(vm: AppViewModel) {
     val anim = remember { Animatable(0f) }
     LaunchedEffect(r.id) {
         anim.snapTo(0f)
-        anim.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+        anim.animateTo(1f, tween(700, easing = LinearEasing))
     }
     Canvas(Modifier.fillMaxSize()) {
         val ox = r.x.coerceIn(0f, 1f) * size.width
@@ -410,11 +475,27 @@ private fun RippleOverlay(vm: AppViewModel) {
             maxOf(ox, size.width - ox).toDouble(),
             maxOf(oy, size.height - oy).toDouble(),
         ).toFloat() + 8f
-        drawCircle(
-            color = r.color,
-            radius = maxR * anim.value,
-            center = Offset(ox, oy),
-        )
+        val p = anim.value
+        // 0..57% grow quickly, hold while theme swaps at 400ms, then fade out like 5.25 rippleReveal.
+        val grow = (p / 0.57f).coerceIn(0f, 1f)
+        val eased = 1f - (1f - grow) * (1f - grow) * (1f - grow)
+        val fade = if (p > 0.84f) (1f - (p - 0.84f) / 0.16f).coerceIn(0f, 1f) else 1f
+        val radius = maxR * 1.12f * eased
+        if (radius > 0.5f) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0f to r.color.copy(alpha = fade),
+                        0.90f to r.color.copy(alpha = fade),
+                        1f to r.color.copy(alpha = 0f),
+                    ),
+                    center = Offset(ox, oy),
+                    radius = radius,
+                ),
+                radius = radius,
+                center = Offset(ox, oy),
+            )
+        }
     }
 }
 
@@ -501,66 +582,89 @@ private fun ConfirmHost(vm: AppViewModel) {
 
 @Composable
 private fun SplashOverlay(opening: Boolean, onFinished: () -> Unit) {
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val density = LocalDensity.current
+    // Curtain: 700ms p^1.9 expansion from the logo center (matches 5.25 runSplash).
     val reveal = remember { Animatable(0f) }
     LaunchedEffect(opening) {
         if (opening) {
-            reveal.animateTo(1f, tween(560, easing = FastOutSlowInEasing))
+            reveal.snapTo(0f)
+            reveal.animateTo(1f, tween(700, easing = LinearEasing))
         }
     }
-    // Logo breathing
+    // Logo breathing: 600ms scale/opacity keyframes (spBreath).
     val breath = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         breath.animateTo(1f, keyframes {
-            durationMillis = 620
+            durationMillis = 600
             0f at 0
-            1f at 180
-            1.065f at 380
-            1f at 620
+            1f at 160
+            1.065f at 372
+            1f at 600
         })
     }
+    // Glow: opacity/scale in 900ms after 100ms (spGlow).
+    val glowIn = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(100)
+        glowIn.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+    }
+    // Name/tip staggered float-up (spUp .52s at .16s / .30s).
+    val nameAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(160)
+        nameAnim.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+    }
+    val tipAnim = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(300)
+        tipAnim.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+    }
+
     val coreScale by animateFloatAsState(
-        targetValue = if (opening) 2.35f else 1f,
-        animationSpec = tween(600, easing = FastOutSlowInEasing),
+        targetValue = if (opening) 2.25f else 1f,
+        animationSpec = tween(620, easing = CubicBezierEasing(0.36f, 0f, 0.24f, 1f)),
         label = "spCoreScale",
     )
     val coreAlpha by animateFloatAsState(
         targetValue = if (opening) 0f else 1f,
-        animationSpec = tween(if (opening) 480 else 320),
+        animationSpec = tween(if (opening) 500 else 320, easing = LinearEasing),
         label = "spCoreAlpha",
     )
-    val glowAlpha by animateFloatAsState(
+    val glowFade by animateFloatAsState(
         targetValue = if (opening) 0f else 1f,
-        animationSpec = tween(if (opening) 420 else 720),
-        label = "spGlow",
+        animationSpec = tween(if (opening) 450 else 300, easing = LinearEasing),
+        label = "spGlowFade",
     )
 
     Box(Modifier.fillMaxSize()) {
-        // 幕布：中心透明洞随 opening 扩大
         Canvas(Modifier.fillMaxSize()) {
-            val maxR = hypot(size.width.toDouble(), size.height.toDouble()).toFloat() + 10f
-            val r = maxR * reveal.value
             val cx = size.width * 0.5f
-            val cy = size.height * 0.38f
-            if (r <= 1f) {
-                drawRect(color = Color(SPLASH_BG))
+            val cy = size.height * 0.47f
+            val maxR = hypot(
+                maxOf(cx, size.width - cx).toDouble(),
+                maxOf(cy, size.height - cy).toDouble(),
+            ).toFloat() + 6.dp.toPx()
+            val p = reveal.value
+            val rad = maxR * p.pow(1.9f)
+            if (rad <= 0.5f) {
+                drawRect(Color(SPLASH_BG))
             } else {
-                val rel = (r / maxR).coerceIn(0f, 0.999f)
-                val brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0f to Color.Transparent,
-                        (rel * 0.985f) to Color.Transparent,
-                        rel to Color(0xFF1B1512),
-                        1f to Color(0xFF0C0908),
-                    ),
-                    center = Offset(cx, cy),
-                    radius = maxR,
+                val rel = (rad / maxR).coerceIn(0f, 0.9995f)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0f to Color.Transparent,
+                            (rel * 0.985f).coerceAtLeast(0f) to Color.Transparent,
+                            rel to Color(0xFF1B1512),
+                            1f to Color(0xFF0C0908),
+                        ),
+                        center = Offset(cx, cy),
+                        radius = maxR,
+                    )
                 )
-                drawRect(brush = brush)
             }
         }
 
-        // 中心内容
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -574,16 +678,24 @@ private fun SplashOverlay(opening: Boolean, onFinished: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = -size.height * 0.07f
-                    },
+                    .graphicsLayer { translationY = -size.height * 0.03f },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    // 光晕
-                    Canvas(Modifier.size(300.dp).graphicsLayer { alpha = glowAlpha * (if (breath.value > 0f) 1f else 0f) }) {
-                        val radius = size.minDimension * 0.52f
+                    // Warm halo (340px glow, blur-like layered radial gradient)
+                    Canvas(
+                        Modifier
+                            .size(340.dp)
+                            .graphicsLayer {
+                                val gi = glowIn.value
+                                val sc = 0.86f + 0.14f * gi
+                                scaleX = sc
+                                scaleY = sc
+                                alpha = gi * glowFade
+                            }
+                    ) {
+                        val radius = size.minDimension * 0.5f
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
@@ -592,23 +704,47 @@ private fun SplashOverlay(opening: Boolean, onFinished: () -> Unit) {
                                     Color(0x00F97316),
                                 ),
                                 center = center,
-                                radius = radius,
+                                radius = radius * 0.70f,
                             ),
                             radius = radius,
                             center = center,
                         )
                     }
-                    // Logo：圆环 + 时钟指针
+                    // Soft drop shadow under the logo
+                    Canvas(
+                        Modifier
+                            .size(96.dp)
+                            .graphicsLayer {
+                                val b = breath.value
+                                alpha = (b / 0.9f).coerceIn(0f, 1f)
+                            }
+                    ) {
+                        val c0 = Offset(size.width / 2f, size.height * 0.56f)
+                        val rr = size.width * 0.72f
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0x55F97316),
+                                    Color(0x22F97316),
+                                    Color(0x00F97316),
+                                ),
+                                center = c0,
+                                radius = rr,
+                            ),
+                            radius = rr,
+                            center = c0,
+                        )
+                    }
+                    // Logo: ring + clock hands (same 192 viewBox as 5.25)
                     val logoSize = 96.dp
                     Canvas(
                         Modifier
                             .size(logoSize)
                             .graphicsLayer {
                                 val b = breath.value
-                                val s = if (b == 0f) 0.92f else b
-                                scaleX = s
-                                scaleY = s
-                                alpha = (breath.value * 4f).coerceIn(0f, 1f)
+                                scaleX = if (b == 0f) 0.92f else b
+                                scaleY = if (b == 0f) 0.92f else b
+                                alpha = (b / 0.9f).coerceIn(0f, 1f)
                             }
                     ) {
                         val w = size.width
@@ -627,7 +763,6 @@ private fun SplashOverlay(opening: Boolean, onFinished: () -> Unit) {
                             start = Offset(0f, 0f),
                             end = Offset(w, w),
                         )
-                        // 228 度彩色弧（dasharray 228 136，周长约 364.4）
                         drawArc(
                             brush = grad,
                             startAngle = -90f,
@@ -639,7 +774,6 @@ private fun SplashOverlay(opening: Boolean, onFinished: () -> Unit) {
                         )
                         val handColor = Color(0xFFFFE8D6)
                         val hw = w * (9f / 192f)
-                        // 分针：向上 32/192，然后向右下 24/192、下 14/192
                         val sx = w * (96f / 192f)
                         val sy = w * (96f / 192f)
                         drawLine(
@@ -661,7 +795,13 @@ private fun SplashOverlay(opening: Boolean, onFinished: () -> Unit) {
                 }
                 BasicText(
                     text = "工 时",
-                    modifier = Modifier.padding(top = 14.dp),
+                    modifier = Modifier
+                        .padding(top = 14.dp)
+                        .graphicsLayer {
+                            val a = nameAnim.value
+                            alpha = a
+                            translationY = (1f - a) * 8.dp.toPx()
+                        },
                     style = TextStyle(
                         color = Color(0xFFF7F1EA),
                         fontSize = 17.sp,
@@ -671,9 +811,15 @@ private fun SplashOverlay(opening: Boolean, onFinished: () -> Unit) {
                 )
                 BasicText(
                     text = "把每天干了几小时记下来",
-                    modifier = Modifier.padding(top = 10.dp),
+                    modifier = Modifier
+                        .padding(top = 14.dp)
+                        .graphicsLayer {
+                            val a = tipAnim.value
+                            alpha = a * 0.40f
+                            translationY = (1f - a) * 6.dp.toPx()
+                        },
                     style = TextStyle(
-                        color = Color(0x66F7F1EA),
+                        color = Color(0xFFF7F1EA),
                         fontSize = 11.5.sp,
                         letterSpacing = 11.5.sp * 0.10f,
                     ),
