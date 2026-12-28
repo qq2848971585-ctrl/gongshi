@@ -1,0 +1,83 @@
+{
+  "v": 3,
+  "profile": {
+    "year": 2025
+  },
+  "members": [
+    {
+      "id": "m1",
+      "name": "旧用户",
+      "color": "#F97316",
+      "jobs": [
+        {
+          "id": "j1",
+          "name": "工作",
+          "color": "#F97316",
+          "rates": [
+            {
+              "effectiveFrom": "2026-01-01",
+              "rate": 18.75
+            },
+            {
+              "effectiveFrom": "2026-06-01",
+              "rate": 21.25
+            }
+          ],
+          "days": {
+            "2026-01-02": {
+              "hours": 8.5,
+              "note": "首日"
+            },
+            "2026-01-03": {
+              "hours": 9.5,
+              "note": "加班"
+            },
+            "2026-01-04": {
+              "hours": 7.5,
+              "note": "周日"
+            },
+            "2026-01-06": {
+              "hours": 5,
+              "note": "旧标签"
+            },
+            "2026-02-01": {
+              "hours": 10,
+              "note": ""
+            },
+            "2026-06-15": {
+              "hours": 6,
+              "note": "调薪后"
+            },
+            "2026-07-04": {
+              "hours": 12,
+              "note": "含\"引号\",逗号"
+            }
+          },
+          "payouts": [
+            {
+              "date": "2026-02-10",
+              "amount": 1000,
+              "method": ""
+            },
+            {
+              "date": "2026-06-30",
+              "amount": 2000.5,
+              "method": ""
+            }
+          ],
+          "deductions": []
+        }
+      ],
+      "goal": null
+    }
+  ],
+  "meta": {
+    "accent": "rose",
+    "remind": {
+      "enabled": false,
+      "gapDays": 7
+    },
+    "activeMember": "m1",
+    "activeJob": "j1"
+  }
+}

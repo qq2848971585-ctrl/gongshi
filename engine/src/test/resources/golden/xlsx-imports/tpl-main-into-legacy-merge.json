@@ -1,0 +1,111 @@
+{
+  "v": 3,
+  "profile": {
+    "year": 2025
+  },
+  "members": [
+    {
+      "id": "m1",
+      "name": "旧用户",
+      "color": "#F97316",
+      "jobs": [
+        {
+          "id": "j1",
+          "name": "工作",
+          "color": "#F97316",
+          "rates": [
+            {
+              "effectiveFrom": "2025-01-01",
+              "rate": 20
+            },
+            {
+              "effectiveFrom": "2025-07-01",
+              "rate": 22.5
+            }
+          ],
+          "days": {
+            "2025-01-02": 8,
+            "2025-01-03": {
+              "hours": 7.5,
+              "note": "旧备注",
+              "costs": {
+                "路费": 10,
+                "吃饭": 15
+              }
+            },
+            "2025-07-02": {
+              "hours": 9,
+              "note": "涨薪"
+            },
+            "2026-01-02": {
+              "hours": 8.5,
+              "note": "首日"
+            },
+            "2026-01-03": {
+              "hours": 9.5,
+              "note": "加班"
+            },
+            "2026-01-04": {
+              "hours": 7.5,
+              "note": "周日"
+            },
+            "2026-01-06": {
+              "hours": 5,
+              "note": "旧标签"
+            },
+            "2026-02-01": {
+              "hours": 10,
+              "note": ""
+            },
+            "2026-06-15": {
+              "hours": 6,
+              "note": "调薪后"
+            },
+            "2026-07-04": {
+              "hours": 12,
+              "note": "含\"引号\",逗号"
+            }
+          },
+          "payouts": [
+            {
+              "id": "oldp1",
+              "date": "2025-02-01",
+              "amount": 1600,
+              "method": "现金",
+              "note": ""
+            },
+            {
+              "date": "2026-02-10",
+              "amount": 1000,
+              "method": ""
+            },
+            {
+              "date": "2026-06-30",
+              "amount": 2000.5,
+              "method": ""
+            }
+          ],
+          "deductions": [
+            {
+              "id": "oldd1",
+              "date": "2025-03-01",
+              "amount": 20,
+              "kind": "借支",
+              "note": ""
+            }
+          ]
+        }
+      ],
+      "goal": null
+    }
+  ],
+  "meta": {
+    "accent": "rose",
+    "remind": {
+      "enabled": false,
+      "gapDays": 7
+    },
+    "activeMember": "m1",
+    "activeJob": "j1"
+  }
+}

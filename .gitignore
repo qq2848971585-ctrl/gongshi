@@ -17,3 +17,9 @@ signed/
 # 系统文件
 .DS_Store
 Thumbs.db
+.gradle/
+.kotlin/
+local.properties
+.idea/
+*.iml
+app/schemas/**/*.json.tmp

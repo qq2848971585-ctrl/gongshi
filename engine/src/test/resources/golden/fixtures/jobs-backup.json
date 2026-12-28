@@ -1,0 +1,19 @@
+{
+  "v": 2,
+  "profile": { "name": "多单位用户", "year": 2025 },
+  "jobs": [
+    {
+      "id": "jx",
+      "name": "新单位X",
+      "color": "#EC4899",
+      "rates": [ { "effectiveFrom": "2025-01-01", "rate": 25 } ],
+      "days": {
+        "2025-05-01": { "hours": 8, "note": "劳动节" },
+        "2025-05-02": { "hours": 6.5, "note": "", "costs": { "工地": 12, "加油": 30 } }
+      },
+      "payouts": [ { "id": "px1", "date": "2025-05-10", "amount": 800, "method": "微信", "note": "五月" } ],
+      "deductions": [ { "id": "dx1", "date": "2025-05-11", "amount": 10, "kind": "其它", "note": "" } ]
+    }
+  ],
+  "meta": { "activeJob": "jx" }
+}

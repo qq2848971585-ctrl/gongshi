@@ -1,0 +1,247 @@
+{
+  "v": 3,
+  "profile": {
+    "year": 2025
+  },
+  "members": [
+    {
+      "id": "m1",
+      "name": "多单位用户",
+      "color": "#F97316",
+      "goal": {
+        "type": "hours",
+        "value": 200,
+        "month": ""
+      },
+      "jobs": [
+        {
+          "id": "j1",
+          "name": "单位A",
+          "color": "#F97316",
+          "rates": [
+            {
+              "effectiveFrom": "2026-01-01",
+              "rate": 18.75
+            },
+            {
+              "effectiveFrom": "2026-06-01",
+              "rate": 21.25
+            }
+          ],
+          "days": {
+            "2026-01-02": {
+              "hours": 8.5,
+              "note": "首日",
+              "costs": {
+                "路费": 12.5,
+                "吃饭": 20.25
+              }
+            },
+            "2026-01-03": {
+              "hours": 9.5,
+              "note": "加班",
+              "costs": {
+                "路费": 8,
+                "吃饭": 0,
+                "住宿": 0,
+                "工地": 0,
+                "充电": 0,
+                "加油": 0
+              }
+            },
+            "2026-01-04": {
+              "hours": 7.5,
+              "note": "周日"
+            },
+            "2026-01-06": {
+              "hours": 5,
+              "note": "旧标签",
+              "tags": [
+                "路费"
+              ]
+            },
+            "2026-02-01": {
+              "hours": 10,
+              "note": ""
+            },
+            "2026-02-14": {
+              "hours": 0,
+              "note": "只写备注"
+            },
+            "2026-06-15": {
+              "hours": 6,
+              "note": "调薪后"
+            },
+            "2026-07-04": {
+              "hours": 12,
+              "note": "含\"引号\",逗号"
+            }
+          },
+          "payouts": [
+            {
+              "id": "p1",
+              "date": "2026-02-10",
+              "amount": 1000,
+              "method": "微信",
+              "note": "红包"
+            },
+            {
+              "id": "p2",
+              "date": "2026-06-30",
+              "amount": 2000.5,
+              "method": "",
+              "note": ""
+            }
+          ],
+          "deductions": [
+            {
+              "id": "d1",
+              "date": "2026-03-01",
+              "amount": 50,
+              "kind": "借支",
+              "note": "生活费"
+            },
+            {
+              "id": "d2",
+              "date": "2026-06-20",
+              "amount": 100.5,
+              "kind": "餐费",
+              "note": ""
+            }
+          ]
+        },
+        {
+          "id": "j2",
+          "name": "单位B",
+          "color": "#3B82F6",
+          "rates": [
+            {
+              "effectiveFrom": "2026-01-01",
+              "rate": 15
+            }
+          ],
+          "days": {
+            "2026-01-02": {
+              "hours": 4,
+              "note": "兼职",
+              "costs": {
+                "路费": 5
+              }
+            },
+            "2026-03-01": {
+              "hours": 8,
+              "note": ""
+            }
+          },
+          "payouts": [
+            {
+              "id": "p3",
+              "date": "2026-03-05",
+              "amount": 500,
+              "method": "现金",
+              "note": ""
+            }
+          ],
+          "deductions": []
+        },
+        {
+          "id": "j3",
+          "name": "新单位X",
+          "color": "#EC4899",
+          "rates": [
+            {
+              "effectiveFrom": "2025-01-01",
+              "rate": 25
+            }
+          ],
+          "days": {
+            "2025-05-01": {
+              "hours": 8,
+              "note": "劳动节"
+            },
+            "2025-05-02": {
+              "hours": 6.5,
+              "note": "",
+              "costs": {
+                "工地": 12,
+                "加油": 30
+              }
+            }
+          },
+          "payouts": [
+            {
+              "id": "px1",
+              "date": "2025-05-10",
+              "amount": 800,
+              "method": "微信",
+              "note": "五月"
+            }
+          ],
+          "deductions": [
+            {
+              "id": "dx1",
+              "date": "2025-05-11",
+              "amount": 10,
+              "kind": "其它",
+              "note": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m2",
+      "name": "测试乙",
+      "color": "#3B82F6",
+      "goal": {
+        "type": "money",
+        "value": 5000,
+        "month": "2026-01"
+      },
+      "jobs": [
+        {
+          "id": "j1",
+          "name": "单位C",
+          "color": "#10B981",
+          "rates": [
+            {
+              "effectiveFrom": "2026-01-01",
+              "rate": 30
+            }
+          ],
+          "days": {
+            "2026-01-05": {
+              "hours": 8,
+              "note": "夜班"
+            },
+            "2026-01-06": {
+              "hours": 8.5,
+              "note": ""
+            }
+          },
+          "payouts": [
+            {
+              "id": "p4",
+              "date": "2026-01-31",
+              "amount": 495,
+              "method": "银行",
+              "note": ""
+            }
+          ],
+          "deductions": []
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "activeMember": "m1",
+    "activeJob": "j1",
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-07-05T00:00:00.000Z",
+    "accent": "teal",
+    "remind": {
+      "enabled": true,
+      "gapDays": 5
+    }
+  }
+}

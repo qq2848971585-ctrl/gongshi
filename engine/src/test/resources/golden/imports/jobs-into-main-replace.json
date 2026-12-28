@@ -1,0 +1,117 @@
+{
+  "v": 3,
+  "profile": {
+    "year": 2025
+  },
+  "members": [
+    {
+      "id": "m1",
+      "name": "多单位用户",
+      "color": "#F97316",
+      "goal": {
+        "type": "hours",
+        "value": 200,
+        "month": ""
+      },
+      "jobs": [
+        {
+          "id": "jx",
+          "name": "新单位X",
+          "color": "#EC4899",
+          "rates": [
+            {
+              "effectiveFrom": "2025-01-01",
+              "rate": 25
+            }
+          ],
+          "days": {
+            "2025-05-01": {
+              "hours": 8,
+              "note": "劳动节"
+            },
+            "2025-05-02": {
+              "hours": 6.5,
+              "note": "",
+              "costs": {
+                "工地": 12,
+                "加油": 30
+              }
+            }
+          },
+          "payouts": [
+            {
+              "id": "px1",
+              "date": "2025-05-10",
+              "amount": 800,
+              "method": "微信",
+              "note": "五月"
+            }
+          ],
+          "deductions": [
+            {
+              "id": "dx1",
+              "date": "2025-05-11",
+              "amount": 10,
+              "kind": "其它",
+              "note": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m2",
+      "name": "测试乙",
+      "color": "#3B82F6",
+      "goal": {
+        "type": "money",
+        "value": 5000,
+        "month": "2026-01"
+      },
+      "jobs": [
+        {
+          "id": "j1",
+          "name": "单位C",
+          "color": "#10B981",
+          "rates": [
+            {
+              "effectiveFrom": "2026-01-01",
+              "rate": 30
+            }
+          ],
+          "days": {
+            "2026-01-05": {
+              "hours": 8,
+              "note": "夜班"
+            },
+            "2026-01-06": {
+              "hours": 8.5,
+              "note": ""
+            }
+          },
+          "payouts": [
+            {
+              "id": "p4",
+              "date": "2026-01-31",
+              "amount": 495,
+              "method": "银行",
+              "note": ""
+            }
+          ],
+          "deductions": []
+        }
+      ]
+    }
+  ],
+  "meta": {
+    "activeMember": "m1",
+    "activeJob": "jx",
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-07-05T00:00:00.000Z",
+    "accent": "teal",
+    "remind": {
+      "enabled": true,
+      "gapDays": 5
+    }
+  }
+}

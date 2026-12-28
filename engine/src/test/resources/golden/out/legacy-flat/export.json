@@ -1,0 +1,73 @@
+{
+  "v": 3,
+  "profile": {
+    "year": 2025
+  },
+  "members": [
+    {
+      "id": "m1",
+      "name": "旧用户",
+      "color": "#F97316",
+      "jobs": [
+        {
+          "id": "j1",
+          "name": "工作",
+          "color": "#F97316",
+          "rates": [
+            {
+              "effectiveFrom": "2025-01-01",
+              "rate": 20
+            },
+            {
+              "effectiveFrom": "2025-07-01",
+              "rate": 22.5
+            }
+          ],
+          "days": {
+            "2025-01-02": 8,
+            "2025-01-03": {
+              "hours": 7.5,
+              "note": "旧备注",
+              "costs": {
+                "路费": 10,
+                "吃饭": 15
+              }
+            },
+            "2025-07-02": {
+              "hours": 9,
+              "note": "涨薪"
+            }
+          },
+          "payouts": [
+            {
+              "id": "oldp1",
+              "date": "2025-02-01",
+              "amount": 1600,
+              "method": "现金",
+              "note": ""
+            }
+          ],
+          "deductions": [
+            {
+              "id": "oldd1",
+              "date": "2025-03-01",
+              "amount": 20,
+              "kind": "借支",
+              "note": ""
+            }
+          ]
+        }
+      ],
+      "goal": null
+    }
+  ],
+  "meta": {
+    "accent": "rose",
+    "remind": {
+      "enabled": false,
+      "gapDays": 7
+    },
+    "activeMember": "m1",
+    "activeJob": "j1"
+  }
+}
