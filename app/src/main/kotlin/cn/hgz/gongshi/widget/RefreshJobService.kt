@@ -9,6 +9,7 @@ import android.content.Context
 
 class RefreshJobService : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
+        WidgetStore.ensureToday(this)
         WidgetProvider.refreshAll(this)
         try { RemindService.maybeNotify(this) } catch (_: Throwable) {}
         return false

@@ -45,7 +45,7 @@ object RemindService {
     }
 
     fun maybeNotify(context: Context) {
-        val snap = WidgetStore.snapshot(context) ?: return
+        val snap = WidgetStore.snapshotForToday(context) ?: return
         val remind = snap.optJSONObject("remind") ?: JSONObject()
         if (!remind.optBoolean("enabled", true)) return
         val gap = remind.optDouble("gap", 3.0).toInt()

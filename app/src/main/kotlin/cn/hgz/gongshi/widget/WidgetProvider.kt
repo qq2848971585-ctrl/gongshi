@@ -30,7 +30,21 @@ import kotlin.math.roundToInt
 open class WidgetProvider : AppWidgetProvider() {
     protected open fun defaultLayout(): Int = 0
 
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        try {
+            RefreshReceiver.scheduleMidnight(context)
+            RefreshJobService.ensureScheduled(context)
+            RemindService.ensureChannel(context)
+        } catch (_: Throwable) {}
+    }
+
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        try {
+            RefreshReceiver.scheduleMidnight(context)
+            RefreshJobService.ensureScheduled(context)
+        } catch (_: Throwable) {}
+        WidgetStore.ensureToday(context)
         for (id in appWidgetIds) {
             updateOne(context, appWidgetManager, id, defaultLayout())
         }
@@ -129,7 +143,7 @@ open class WidgetProvider : AppWidgetProvider() {
 
         private fun minimal(context: Context): RemoteViews {
             val rv = RemoteViews(context.packageName, R.layout.widget_min)
-            val snap = WidgetStore.snapshot(context)
+            val snap = WidgetStore.snapshotForToday(context)
             val todayH = snap?.optDouble("todayH", 0.0) ?: 0.0
             rv.setTextViewText(R.id.today, if (snap != null && todayH > 0) trim(todayH) else "—")
             rv.setTextViewText(R.id.unit, if (snap == null) context.getString(R.string.widget_empty) else "h")
@@ -181,7 +195,7 @@ open class WidgetProvider : AppWidgetProvider() {
             else if (defaultLayout != 0) defaultLayout else R.layout.widget_medium
 
             val rv = RemoteViews(context.packageName, layout)
-            val snap = WidgetStore.snapshot(context)
+            val snap = WidgetStore.snapshotForToday(context)
             val dark = isDark(context)
             val accent = accentRes(context, snap)
             val has = snap != null

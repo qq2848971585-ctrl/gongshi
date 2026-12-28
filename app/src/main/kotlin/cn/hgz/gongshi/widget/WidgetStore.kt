@@ -40,6 +40,65 @@ object WidgetStore {
         return try { JSONObject(raw) } catch (_: Exception) { null }
     }
 
+    /**
+     * Roll the stored snapshot forward to "today" when the date has changed while the app was closed.
+     * Keeps yesterday's hours in month/year aggregates, zeros today's hours, updates lastRec for the
+     * reminder, and resets month/year blocks on month or year boundaries.
+     */
+    fun ensureToday(context: Context): JSONObject? {
+        val snap = snapshot(context) ?: return null
+        val today = LocalDate.now()
+        val todayStr = today.toString()
+        val oldDateStr = snap.optString("today", "")
+        if (oldDateStr == todayStr) return snap
+        val oldDate = try { LocalDate.parse(oldDateStr) } catch (_: Exception) { today }
+        val oldTodayH = snap.optDouble("todayH", 0.0)
+        if (oldTodayH > 0.0 && oldDateStr.length == 10) {
+            val lastRec = snap.optString("lastRec", "")
+            if (oldDateStr > lastRec) snap.put("lastRec", oldDateStr)
+        }
+        snap.put("todayH", 0.0)
+        snap.put("today", todayStr)
+
+        // Roll last7 window forward using the old sequence indexed from oldDate.
+        val oldLast7 = snap.optJSONArray("last7")
+        if (oldLast7 != null) {
+            val newLast7 = JSONArray()
+            for (i in 6 downTo 0) {
+                val d = today.minusDays(i.toLong())
+                val offset = java.time.temporal.ChronoUnit.DAYS.between(oldDate, d).toInt()
+                val oldIdx = 6 + offset
+                val h = if (d == today) 0.0 else if (oldIdx in 0 until oldLast7.length()) {
+                    oldLast7.optJSONObject(oldIdx)?.optDouble("h", 0.0) ?: 0.0
+                } else 0.0
+                newLast7.put(JSONObject().put("d", d.dayOfMonth.toString()).put("h", h))
+            }
+            snap.put("last7", newLast7)
+        }
+
+        val oldYear = snap.optInt("year", oldDate.year)
+        val oldMonth = snap.optJSONObject("month")?.optInt("m", oldDate.monthValue) ?: oldDate.monthValue
+        if (oldYear != today.year) {
+            snap.put("year", today.year)
+            val months = JSONArray()
+            for (i in 0 until 12) months.put(0.0)
+            snap.put("months", months)
+            snap.put("yearAgg", JSONObject().put("h", 0.0).put("days", 0).put("pay", 0.0).put("paid", 0.0).put("pending", 0.0))
+            snap.put("month", JSONObject().put("m", today.monthValue).put("h", 0.0).put("days", 0).put("cents", 0.0))
+        } else if (oldMonth != today.monthValue) {
+            snap.put("month", JSONObject().put("m", today.monthValue).put("h", 0.0).put("days", 0).put("cents", 0.0))
+            val months = snap.optJSONArray("months") ?: JSONArray()
+            while (months.length() < 12) months.put(0.0)
+            if (today.monthValue - 1 in 0 until months.length()) months.put(today.monthValue - 1, 0.0)
+            snap.put("months", months)
+        }
+        snap.put("ts", System.currentTimeMillis().toDouble())
+        putSnapshot(context, snap.toString())
+        return snap
+    }
+
+    fun snapshotForToday(context: Context): JSONObject? = ensureToday(context)
+
     fun addPending(context: Context, op: String, date: String, h: Double) {
         val arr = try {
             JSONArray(sp(context).getString(K_PEND, "[]") ?: "[]")
@@ -73,7 +132,7 @@ object WidgetStore {
 
     /** Optimistically update the stored snapshot so quick widget taps feel instant. */
     fun optimistic(context: Context, op: String, date: String, h: Double) {
-        val snap = snapshot(context) ?: return
+        val snap = ensureToday(context) ?: return
         if (date != snap.optString("today", "")) return
         val todayH = snap.optDouble("todayH", 0.0)
         val isSet = op == "set"

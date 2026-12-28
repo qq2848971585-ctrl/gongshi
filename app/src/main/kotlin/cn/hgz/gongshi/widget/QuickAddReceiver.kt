@@ -10,6 +10,7 @@ class QuickAddReceiver : BroadcastReceiver() {
         val h = intent.getDoubleExtra(WidgetProvider.EXTRA_H, 0.0)
         if (h <= 0.0 && op != "set") return
         val date = WidgetProvider.today()
+        WidgetStore.ensureToday(context)
         WidgetStore.addPending(context, op, date, h)
         WidgetStore.optimistic(context, op, date, h)
         WidgetProvider.refreshAll(context)
