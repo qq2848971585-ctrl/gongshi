@@ -27,6 +27,25 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // Official signing credentials are read from environment variables or local Gradle properties;
+    // never commit the keystore or passwords into this repository.
+    val releaseStore = System.getenv("GONGSHI_KEYSTORE") ?: providers.gradleProperty("GONGSHI_KEYSTORE").orNull
+    val releaseStorePass = System.getenv("GONGSHI_STORE_PASSWORD") ?: providers.gradleProperty("GONGSHI_STORE_PASSWORD").orNull
+    val releaseKeyAlias = System.getenv("GONGSHI_KEY_ALIAS") ?: providers.gradleProperty("GONGSHI_KEY_ALIAS").orNull
+    val releaseKeyPass = System.getenv("GONGSHI_KEY_PASSWORD") ?: providers.gradleProperty("GONGSHI_KEY_PASSWORD").orNull
+    val hasReleaseSigning = listOf(releaseStore, releaseStorePass, releaseKeyAlias, releaseKeyPass)
+        .all { !it.isNullOrBlank() }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStore!!)
+                storePassword = releaseStorePass
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPass
+            }
+        }
+    }
     buildTypes {
         debug {
             applicationIdSuffix = ".dev"
@@ -36,6 +55,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfigs.findByName("release")?.let { signingConfig = it }
         }
     }
     packaging {
