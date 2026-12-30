@@ -4,9 +4,14 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,33 +29,43 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.hgz.gongshi.engine.CostStats
 import cn.hgz.gongshi.engine.Engine
 import cn.hgz.gongshi.engine.MonthStats
 import cn.hgz.gongshi.engine.YearStats
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun rememberGrowAnim(key: Any?, durationMillis: Int = 650): Animatable<Float, AnimationVector1D> {
@@ -309,78 +325,217 @@ fun MonthlyBars(
     modifier: Modifier = Modifier,
 ) {
     val c = gsColors
+    val simpleAnim = LocalAnimMode.current == AnimMode.Simple
+    val pageActive = LocalPageActive.current
+    val rise = LocalRiseTrigger.current
+    // Wait until the stats page is settled and splash curtain is gone before playing the stagger.
+    val active = pageActive && rise == 2
+    val playKey: Any? = if (active) (ye.year to ye.hours) else null
+
     val maxH = (ye.months.maxOfOrNull { it.hours } ?: 0.0).coerceAtLeast(1.0)
     val peakM = run {
         var idx = 0
         ye.months.forEachIndexed { i, s -> if (s.hours >= (ye.months[idx].hours)) idx = i }
         idx
     }
-    val growAnim = rememberGrowAnim(ye.year to ye.hours, 720)
+
+    // Whole-chart timeline in seconds: 0.5s scale fade, then 12 bars every 80ms, each ~0.62s with spring overshoot.
+    val timeline = remember(playKey) { Animatable(if (playKey == null || simpleAnim) 10f else 0f) }
+    LaunchedEffect(playKey) {
+        if (playKey == null) return@LaunchedEffect
+        if (simpleAnim) {
+            timeline.snapTo(10f)
+        } else {
+            timeline.snapTo(0f)
+            timeline.animateTo(4f, tween(4000, easing = LinearEasing))
+        }
+    }
+
+    var selected by remember(playKey) { mutableStateOf<Int?>(null) }
+    val pressAnim = remember(playKey) { Animatable(1f) }
+    val pressScope = rememberCoroutineScope()
+    var barWidthPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+
+    fun selectBar(i: Int) {
+        selected = i
+        pressScope.launch {
+            pressAnim.snapTo(0.86f)
+            pressAnim.animateTo(
+                1f,
+                spring(dampingRatio = 0.42f, stiffness = 420f, visibilityThreshold = 0.002f),
+            )
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(152.dp)
+                .height(168.dp)
+                .onSizeChanged { barWidthPx = it.width.toFloat() }
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 18.dp, bottom = 1.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                ye.months.forEachIndexed { i, s ->
-                    val mm = i + 1
-                    val isNow = mm == currentMonth
-                    val isPeak = i == peakM && s.hours > 0.0
-                    val raw = s.hours / maxH
-                    Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
-                    ) {
-                        GsText(
-                            if (s.hours > 0) Engine.hoursShort(s.hours) else "",
-                            modifier = Modifier.height(14.dp),
-                            size = 9.5.sp,
-                            color = if (isNow || isPeak) c.accentInk else c.fgDim,
-                            weight = FontWeight.SemiBold,
-                            num = true,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        val finalFrac = (if (s.hours > 0) raw.coerceAtLeast(0.04) else 0.012).toFloat()
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(112.dp * finalFrac)
-                                .graphicsLayer {
-                                    scaleY = growAnim.value
-                                    transformOrigin = TransformOrigin(0.5f, 1f)
-                                }
-                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                .background(
-                                    when {
-                                        isNow -> Brush.verticalGradient(listOf(c.accent, c.accent2))
-                                        isPeak -> Brush.verticalGradient(listOf(c.accent.copy(alpha = 0.82f), c.accent.copy(alpha = 0.55f)))
-                                        s.hours > 0 -> Brush.verticalGradient(listOf(c.accent.copy(alpha = 0.48f), c.accent.copy(alpha = 0.30f)))
-                                        else -> Brush.verticalGradient(listOf(c.bar0, c.bar0))
-                                    }
-                                )
-                        )
-                    }
+            // 1) Scales/grid lines fade in first (0..0.5s) — drawn behind the bars.
+            Canvas(Modifier.fillMaxSize()) {
+                val t = timeline.value
+                val fadeIn = if (simpleAnim) 1f else (t / 0.5f).coerceIn(0f, 1f)
+                val scaleAlpha = fadeIn * 0.85f
+                val top = 30.dp.toPx()
+                val bottom = size.height - 1.dp.toPx()
+                val lineCol = c.line.copy(alpha = c.line.alpha * scaleAlpha)
+                val step = maxH / 3.0
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 9.sp.toPx()
+                    textAlign = android.graphics.Paint.Align.LEFT
                 }
-            }
-            if (switchPct != null) {
-                Canvas(Modifier.fillMaxSize()) {
+                for (i in 0..3) {
+                    val v = step * i
+                    val y = bottom - (bottom - top) * (v / maxH).toFloat()
+                    drawLine(color = lineCol, start = Offset(0f, y), end = Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                    paint.color = c.fgFaint.copy(alpha = c.fgFaint.alpha * scaleAlpha).toArgb()
+                    val txt = if (kotlin.math.abs(v - Math.floor(v)) < 0.01) v.toInt().toString() else Engine.hoursShort(v)
+                    drawContext.canvas.nativeCanvas.drawText(txt, 0f, (y - 2.dp.toPx()).coerceAtLeast(10.sp.toPx()), paint)
+                }
+                if (switchPct != null) {
                     val x = size.width * switchPct.coerceIn(0f, 1f)
                     drawLine(
-                        color = c.accent.copy(alpha = 0.6f),
-                        start = Offset(x, 16.dp.toPx()),
+                        color = c.accent.copy(alpha = 0.6f * fadeIn),
+                        start = Offset(x, top - 2.dp.toPx()),
                         end = Offset(x, size.height),
                         strokeWidth = 1.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f),
                     )
+                }
+            }
+
+            // 2) Bars + count-up numbers, drawn on a single Canvas to avoid per-frame recomposition.
+            Canvas(Modifier.fillMaxSize()) {
+                val t = timeline.value
+                val top = 30.dp.toPx() // room for bubble / top value labels
+                val bottom = size.height - 1.dp.toPx()
+                val chartH = bottom - top
+                val count = ye.months.size
+                val gap = 5.dp.toPx()
+                val barW = if (count > 0) (size.width - gap * (count - 1)) / count else 0f
+                val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 9.5.sp.toPx()
+                    textAlign = android.graphics.Paint.Align.CENTER
+                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                }
+                ye.months.forEachIndexed { i, s ->
+                    val isPeak = i == peakM && s.hours > 0.0
+                    val raw = (s.hours / maxH).toFloat()
+                    val finalFrac = if (s.hours > 0) raw.coerceAtLeast(0.04f) else 0.012f
+                    val barH = chartH * finalFrac
+                    val left = i * (barW + gap)
+                    val cx = left + barW * 0.5f
+
+                    val delaySec = 0.5f + i * 0.08f
+                    val dur = 0.62f
+                    val p = if (simpleAnim) 1f else ((t - delaySec) / dur).coerceIn(0f, 1f)
+                    val eased = if (simpleAnim) 1f else springEaseOvershoot6(p)
+                    val grow = if (p <= 0f) 0f else eased.coerceAtLeast(0f)
+                    val h = barH * grow
+
+                    val isSelected = selected == i
+                    // Highest bar in accent; other bars in a muted low-saturation tint.
+                    val baseCol = if (isPeak) {
+                        c.accent
+                    } else {
+                        Color(
+                            red = c.accent.red * 0.38f + c.fgDim.red * 0.34f,
+                            green = c.accent.green * 0.38f + c.fgDim.green * 0.34f,
+                            blue = c.accent.blue * 0.38f + c.fgDim.blue * 0.34f,
+                            alpha = 1f,
+                        )
+                    }
+                    val barCol = when {
+                        isPeak -> baseCol
+                        s.hours > 0 -> baseCol.copy(alpha = if (c.isDark) 0.74f else 0.68f)
+                        else -> c.bar0
+                    }
+                    if (grow > 0.001f) {
+                        val press = if (isSelected) pressAnim.value else 1f
+                        val drawH = h * press
+                        val drawTop = bottom - drawH
+                        val sx = 1f + (press - 1f) * 0.4f
+                        if (isSelected) {
+                            drawRoundRect(
+                                color = c.accent.copy(alpha = 0.22f),
+                                topLeft = Offset(cx - barW * 0.5f * sx - 1.5.dp.toPx(), drawTop - 1.5.dp.toPx()),
+                                size = Size(barW * sx + 3.dp.toPx(), drawH + 3.dp.toPx()),
+                                cornerRadius = CornerRadius(8.dp.toPx()),
+                            )
+                        }
+                        drawRoundRect(
+                            color = barCol,
+                            topLeft = Offset(cx - barW * 0.5f * sx, drawTop),
+                            size = Size(barW * sx, drawH),
+                            cornerRadius = CornerRadius(6.dp.toPx()),
+                        )
+                        if (!isSelected) {
+                            val shownHours = if (p <= 0f) 0.0 else s.hours * eased.coerceIn(0f, 1.1f)
+                            val txt = if (s.hours > 0) Engine.hoursShort(shownHours) else ""
+                            if (txt.isNotEmpty()) {
+                                labelPaint.color = (if (isPeak) c.accentInk else c.fgDim).copy(alpha = 0.92f).toArgb()
+                                drawContext.canvas.nativeCanvas.drawText(
+                                    txt,
+                                    cx,
+                                    (drawTop - 5.dp.toPx()).coerceAtLeast(11.sp.toPx()),
+                                    labelPaint,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3) Tap targets: full-height columns.
+            Row(
+                modifier = Modifier.fillMaxSize().padding(top = 30.dp, bottom = 1.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                ye.months.forEachIndexed { i, _ ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { selectBar(i) }
+                    )
+                }
+            }
+
+            // 4) Month detail bubble: floats above the selected bar.
+            val sel = selected
+            if (sel != null) {
+                val ms = ye.months.getOrNull(sel)
+                if (ms != null) {
+                    val gap = with(density) { 5.dp.toPx() }
+                    val barW = ((barWidthPx - gap * 11) / 12f).coerceAtLeast(1f)
+                    val anchorX = sel * (barW + gap) + barW * 0.5f
+                    val bubbleW = with(density) { 108.dp.toPx() }
+                    val minX = with(density) { 2.dp.toPx() }
+                    val bx = (anchorX - bubbleW * 0.5f)
+                        .coerceIn(minX, (barWidthPx - bubbleW - minX).coerceAtLeast(minX))
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(bx.roundToInt(), 0) }
+                            .padding(top = 1.dp)
+                            .width(108.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (c.isDark) Color(0xFF2E241D) else Color(0xFFFFFFFF))
+                            .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            GsText("${ms.m} 月", size = 9.5.sp, color = c.accentInk, weight = FontWeight.SemiBold)
+                            GsText("${Engine.hours(ms.hours)} h · ${ms.days} 天", size = 9.5.sp, color = c.fg, weight = FontWeight.SemiBold, num = true, maxLines = 1)
+                            GsText(Engine.money(ms.cents), size = 9.5.sp, color = c.fgDim, num = true, maxLines = 1)
+                        }
+                    }
                 }
             }
         }
@@ -394,13 +549,27 @@ fun MonthlyBars(
                     "${i + 1}",
                     modifier = Modifier.weight(1f),
                     size = 10.sp,
-                    color = c.fgDim,
+                    color = if (selected == i) c.accentInk else c.fgDim,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                 )
             }
         }
     }
+}
+
+/**
+ * Damped-spring easing: rises from 0, peaks around +6.8%, then settles to 1.0 by t=1.
+ */
+internal fun springEaseOvershoot6(t: Float): Float {
+    if (t <= 0f) return 0f
+    if (t >= 1f) return 1f
+    val zeta = 0.65f
+    val omega = 10f
+    val wd = omega * kotlin.math.sqrt(1f - zeta * zeta)
+    val fade = kotlin.math.exp(-zeta * omega * t)
+    val pos = 1f - fade * (kotlin.math.cos(wd * t) + (zeta / kotlin.math.sqrt(1f - zeta * zeta)) * kotlin.math.sin(wd * t))
+    return pos.coerceIn(0f, 1.12f)
 }
 
 @Composable
