@@ -67,27 +67,26 @@ fun WageScreen(vm: AppViewModel) {
     var newRate by remember(rateKey) { mutableStateOf(initNew) }
     var date by remember(rateKey) { mutableStateOf(initDate) }
 
-    PullRefreshBox(onRefresh = {
-        vm.refresh()
-        vm.showToast("数据已刷新")
-    }) {
-        PageColumn {
-            TopBar(
-                titleSmall = "工资",
-                titleBold = "待发 ${Engine.money(ys.pendingCents)}",
-                trailing = {
-                    GsPill {
-                        GsText("现时薪", size = 12.sp, color = c.fgDim)
-                        GsText(
-                            Engine.moneyPlain(round(cur * 100)),
-                            size = 14.sp,
-                            color = c.fg,
-                            weight = FontWeight.SemiBold,
-                            num = true,
-                        )
-                    }
-                },
-            )
+    CollapsingPage(
+        titleSmall = "工资",
+        titleBold = "工资",
+        onRefresh = {
+            vm.refresh()
+            vm.showToast("数据已刷新")
+        },
+        trailing = {
+            GsPill {
+                GsText("现时薪", size = 12.sp, color = c.fgDim)
+                GsText(
+                    Engine.moneyPlain(round(cur * 100)),
+                    size = 14.sp,
+                    color = c.fg,
+                    weight = FontWeight.SemiBold,
+                    num = true,
+                )
+            }
+        },
+    ) {
             ScreenWrap {
                 // Hero
                 HeroCard(ys, f, member, vm)
@@ -297,7 +296,6 @@ fun WageScreen(vm: AppViewModel) {
                 }
             }
         }
-    }
 }
 
 private fun decimalFilter(s: String): String =

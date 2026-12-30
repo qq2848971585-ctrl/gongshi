@@ -106,18 +106,17 @@ fun MeScreen(vm: AppViewModel) {
             (if (jobCount > 1) "_$jobName" else "") + ".xlsx"
     }
 
-    PullRefreshBox(onRefresh = {
-        vm.refresh()
-        vm.showToast("数据已刷新")
-    }) {
-        PageColumn {
-            TopBar(
-                titleSmall = "设置",
-                titleBold = myName,
-                trailing = {
-                    GsPill { GsText("$y 年", size = 12.sp, color = c.fgDim, weight = FontWeight.Medium) }
-                },
-            )
+    CollapsingPage(
+        titleSmall = "设置",
+        titleBold = "设置",
+        onRefresh = {
+            vm.refresh()
+            vm.showToast("数据已刷新")
+        },
+        trailing = {
+            GsPill { GsText("$y 年", size = 12.sp, color = c.fgDim, weight = FontWeight.Medium) }
+        },
+    ) {
             ScreenWrap {
                 // 个人资料 + 成员
                 GsCard(staggerIndex = 1, padding = 18.dp) {
@@ -439,7 +438,6 @@ fun MeScreen(vm: AppViewModel) {
                 }
             }
         }
-    }
     if (showImportDialog) {
         Dialog(onDismissRequest = { showImportDialog = false }) {
             val c2 = gsColors

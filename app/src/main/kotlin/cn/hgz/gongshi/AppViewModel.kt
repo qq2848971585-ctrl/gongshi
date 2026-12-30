@@ -122,6 +122,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var sheet by mutableStateOf<Sheet?>(null)
     /** Source capsule bounds in window coordinates for the fluid note-morph transition. */
     var noteMorphRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    var noteCardRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var confirm by mutableStateOf<ConfirmRequest?>(null)
     var toast by mutableStateOf<ToastMsg?>(null)
         private set

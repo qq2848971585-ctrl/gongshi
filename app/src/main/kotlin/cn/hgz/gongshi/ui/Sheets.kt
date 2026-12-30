@@ -107,6 +107,18 @@ fun SheetHost(vm: AppViewModel) {
         MonthDetailSheet(vm, current.month)
         return
     }
+    // Keep DayEdit note overlay during its reverse animation too.
+    var lastNoteDate by remember { mutableStateOf<String?>(null) }
+    if (current is Sheet.DayEdit) lastNoteDate = current.date
+    if ((current is Sheet.DayEdit || lastNoteDate != null) && vm.noteMorphRect != null && vm.noteCardRect != null) {
+        androidx.activity.compose.BackHandler { vm.closeSheet() }
+        NoteCardMorphOverlay(vm, current?.let { (it as? Sheet.DayEdit)?.date } ?: lastNoteDate!!)
+        if (current == null) {
+            // reverse animation completed callback via LaunchedEffect inside overlay clears lastNoteDate? rely overlay internal; keep simple: after animation ends overlay clears noteMorphRect and SheetHost recomposes with lastNoteDate still set; add LaunchedEffect delay
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(450); if (vm.sheet == null) lastNoteDate = null }
+        }
+        return
+    }
     var held by remember { mutableStateOf<Sheet?>(null) }
     LaunchedEffect(current) {
         if (current != null) held = current
@@ -152,78 +164,17 @@ fun SheetHost(vm: AppViewModel) {
     } else {
         slideOutVertically(tween(260)) + fadeOut(tween(200))
     }
-    val morphNote = display is Sheet.DayEdit && vm.noteMorphRect != null && !simpleAnim
-    if (morphNote) {
-        // Fluid morph: capsule bounds -> full-width bottom panel with high-damping spring on size/radius/position.
-        val p = remember { Animatable(if (visible) 0f else 1f) }
-        LaunchedEffect(visible) {
-            p.animateTo(
-                if (visible) 1f else 0f,
-                spring(dampingRatio = 0.78f, stiffness = 360f, visibilityThreshold = 0.001f),
-            )
-            if (!visible && vm.sheet == null) vm.noteMorphRect = null
-        }
-        val progress = p.value.coerceIn(0f, 1f)
-        val density = LocalDensity.current
-        val maxH = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
-        val src = vm.noteMorphRect!!
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val fullW = with(density) { maxWidth.toPx() }
-            val fullH = with(density) { maxH.toPx() }.coerceAtMost(constraints.maxHeight * 0.92f)
-            val curX = src.left + (0f - src.left) * progress
-            val curY = src.top + ((constraints.maxHeight - fullH) - src.top) * progress
-            val curW = src.width + (fullW - src.width) * progress
-            val curH = src.height + (fullH - src.height) * progress
-            val curRadius = (src.height * 0.5f) + (with(density) { 24.dp.toPx() } - src.height * 0.5f) * progress
-            val curWDp = with(density) { curW.toDp() }
-            val curHDp = with(density) { curH.toDp() }
-            val curRDp = with(density) { curRadius.toDp() }
-            Box(Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
-                        .size(curWDp, curHDp)
-                        .shadow(16.dp, RoundedCornerShape(curRDp), clip = false)
-                        .clip(RoundedCornerShape(curRDp))
-                        .background(c.surface)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
-            ) {
-                if (progress > 0.55f) {
-                    val contentAlpha by androidx.compose.animation.core.animateFloatAsState(
-                        targetValue = ((progress - 0.55f) / 0.45f).coerceIn(0f, 1f),
-                        label = "morphContentAlpha",
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { alpha = contentAlpha }
-                            .verticalScroll(rememberScrollState())
-                            .imePadding()
-                            .navigationBarsPadding()
-                            .padding(start = 18.dp, end = 18.dp, top = 28.dp, bottom = 20.dp),
-                    ) {
-                        key(sheetKey(display)) { SheetContent(vm, display) }
-                    }
-                }
-            }
-            }
-        }
-    } else {
-        AnimatedVisibility(
-            visible = visible,
-            enter = sheetEnter,
-            exit = sheetExit,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                if (display != null) {
-                    key(sheetKey(display)) {
-                        SheetCard(vm, display)
-                    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = sheetEnter,
+        exit = sheetExit,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            if (display != null) {
+                key(sheetKey(display)) {
+                    SheetCard(vm, display)
                 }
             }
         }
@@ -852,6 +803,11 @@ private fun QuickFillSheet(vm: AppViewModel, date: String) {
 
 @Composable
 private fun DayEditSheet(vm: AppViewModel, date: String) {
+    DayEditCardContent(vm, date)
+}
+
+@Composable
+private fun DayEditCardContent(vm: AppViewModel, date: String) {
     val c = gsColors
     val data = vm.data
     val ledger = remember(data) { Engine.viewOf(vm.work) }
@@ -1404,4 +1360,92 @@ private fun CompactNumberInput(value: String, onChange: (String) -> Unit, modifi
             }
         },
     )
+}
+
+
+@Composable
+private fun NoteCardMorphOverlay(vm: AppViewModel, date: String) {
+    val c = gsColors
+    val density = LocalDensity.current
+    val src = vm.noteMorphRect!!
+    val dst = vm.noteCardRect!!
+    val visible = vm.sheet is Sheet.DayEdit
+    val progress = remember { Animatable(if (visible) 0f else 1f) }
+    var openedOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            openedOnce = true
+            progress.animateTo(
+                1f,
+                spring(dampingRatio = 0.80f, stiffness = 320f, visibilityThreshold = 0.001f),
+            )
+        } else {
+            progress.animateTo(
+                0f,
+                spring(dampingRatio = 0.82f, stiffness = 340f, visibilityThreshold = 0.001f),
+            )
+            if (vm.sheet == null) {
+                vm.noteMorphRect = null
+            }
+        }
+    }
+    val p = progress.value.coerceIn(0f, 1f)
+    // Fluid flow: horizontal first then full rect; size/pos/radius interpolate.
+    // Start from capsule (src), expand to cover the whole Today card (dst).
+    val curLeft = src.left + (dst.left - src.left) * p
+    val curTop = src.top + (dst.top - src.top) * p
+    val curRight = src.right + (dst.right - src.right) * p
+    val curBottom = src.bottom + (dst.bottom - src.bottom) * p
+    val curW = curRight - curLeft
+    val curH = curBottom - curTop
+    val capsuleR = src.height * 0.5f
+    val cardR = with(density) { 20.dp.toPx() }
+    val curR = capsuleR + (cardR - capsuleR) * p
+
+    Box(Modifier.fillMaxSize()) {
+        // Subtle scrim only on the area outside expanded card.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = p * 0.55f }
+                .background(Color(0x3314110E))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { if (p > 0.5f) vm.closeSheet() },
+                )
+        )
+        val curWDp = with(density) { curW.coerceAtLeast(1f).toDp() }
+        val curHDp = with(density) { curH.coerceAtLeast(1f).toDp() }
+        val curRDp = with(density) { curR.coerceAtLeast(0f).toDp() }
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
+                .size(curWDp, curHDp)
+                .shadow(18.dp, RoundedCornerShape(curRDp), clip = false)
+                .clip(RoundedCornerShape(curRDp))
+                .background(c.surface)
+                .border(1.dp, c.cardBorder, RoundedCornerShape(curRDp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {},
+                )
+        ) {
+            val contentAlpha = if (p > 0.6f) ((p - 0.6f) / 0.4f).coerceIn(0f, 1f) else 0f
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = contentAlpha }
+                    .verticalScroll(rememberScrollState())
+                    .imePadding()
+                    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp),
+            ) {
+                DayEditCardContent(vm, date)
+            }
+        }
+    }
+    if (!visible && !openedOnce) {
+        // no-op
+    }
 }

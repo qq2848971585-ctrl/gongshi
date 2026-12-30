@@ -35,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -98,31 +100,30 @@ fun HomeScreen(vm: AppViewModel) {
         label = "mstageScale",
     )
 
-    PullRefreshBox(onRefresh = {
-        vm.refresh()
-        vm.showToast("数据已刷新")
-    }) {
-        PageColumn {
-            TopBar(
-                titleSmall = "${member?.name ?: "我"} · $y 年",
-                titleBold = "${if (inYear) m else ym} 月工时",
-                editBadge = "改",
-                onTitleClick = { vm.sheet = Sheet.Profile() },
-                trailing = {
-                    GsPill {
-                        GsText(if (all) "全部 ·" else "本月", size = 12.sp, color = c.fgDim, weight = FontWeight.Medium)
-                        GsText(
-                            Engine.hours(ms.hours),
-                            size = 15.sp,
-                            color = c.accentInk,
-                            weight = FontWeight.SemiBold,
-                            num = true,
-                        )
-                        GsText("h", size = 12.sp, color = c.fgDim, weight = FontWeight.Medium)
-                    }
-                },
-            )
-            ScreenWrap {
+    CollapsingPage(
+        titleSmall = "${member?.name ?: "我"} · $y 年",
+        titleBold = "${if (inYear) m else ym} 月工时",
+        editBadge = "改",
+        onTitleClick = { vm.sheet = Sheet.Profile() },
+        onRefresh = {
+            vm.refresh()
+            vm.showToast("数据已刷新")
+        },
+        trailing = {
+            GsPill {
+                GsText(if (all) "全部 ·" else "本月", size = 12.sp, color = c.fgDim, weight = FontWeight.Medium)
+                GsText(
+                    Engine.hours(ms.hours),
+                    size = 15.sp,
+                    color = c.accentInk,
+                    weight = FontWeight.SemiBold,
+                    num = true,
+                )
+                GsText("h", size = 12.sp, color = c.fgDim, weight = FontWeight.Medium)
+            }
+        },
+    ) {
+        ScreenWrap {
                 if (all) {
                     Box(
                         modifier = Modifier
@@ -252,7 +253,10 @@ fun HomeScreen(vm: AppViewModel) {
                 }
 
                 // ---- 今天 ----
-                GsCard(staggerIndex = 2) {
+                GsCard(
+                    staggerIndex = 2,
+                    modifier = Modifier.onGloballyPositioned { vm.noteCardRect = it.boundsInWindow() },
+                ) {
                     CardHeader("今天 · ${d.second} 月 ${d.third} 日 ${Engine.weekdayCN(t)}") {
                         FluidMorphNoteButtonV2(
                             expanded = vm.sheet is Sheet.DayEdit && (vm.sheet as Sheet.DayEdit).date == t,
@@ -447,7 +451,6 @@ fun HomeScreen(vm: AppViewModel) {
                 }
             }
         }
-    }
 }
 
 @Composable

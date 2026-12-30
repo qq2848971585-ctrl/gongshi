@@ -63,20 +63,19 @@ fun CalendarScreen(vm: AppViewModel) {
     val calMode = vm.calMode
 
     Box(Modifier.fillMaxSize()) {
-        PullRefreshBox(onRefresh = {
-            vm.refresh()
-            vm.showToast("数据已刷新")
-        }) {
-            PageColumn {
-                TopBar(
-                    titleSmall = "工时记录",
-                    titleBold = if (calMode == "cal") "日历" else "明细",
-                    trailing = {
-                        GsPill {
-                            GsText(if (calMode == "cal") "点格子改工时" else "长按可删", size = 12.sp, color = c.fgDim)
-                        }
-                    },
-                )
+        CollapsingPage(
+            titleSmall = "工时记录",
+            titleBold = if (calMode == "cal") "日历" else "明细",
+            onRefresh = {
+                vm.refresh()
+                vm.showToast("数据已刷新")
+            },
+            trailing = {
+                GsPill {
+                    GsText(if (calMode == "cal") "点格子改工时" else "长按可删", size = 12.sp, color = c.fgDim)
+                }
+            },
+        ) {
                 ScreenWrap {
                     GsSeg(
                         options = listOf("日历", "明细"),
@@ -90,7 +89,6 @@ fun CalendarScreen(vm: AppViewModel) {
                         DetailListCard(vm, ledger)
                     }
                 }
-            }
         }
         // 批量选择底部操作条
         AnimatedVisibility(

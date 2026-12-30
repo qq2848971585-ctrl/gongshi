@@ -14,6 +14,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -1092,5 +1096,208 @@ fun FluidMorphNoteButtonV2(
         contentAlignment = Alignment.Center,
     ) {
         content()
+    }
+}
+
+
+/**
+ * Sticky collapsing large-title page scaffold used by all five main tabs (no hero image per product decision):
+ * - scrolling up shrinks the large title into the top navigation bar, whose background fades to frosted glass;
+ * - pulling down at top scales the title area slightly then springs back (pull-to-refresh still fires past threshold);
+ * - releasing mid-way snaps fully collapsed or expanded by velocity/position, never half-way.
+ */
+@Composable
+fun CollapsingPage(
+    titleSmall: String,
+    titleBold: String,
+    modifier: Modifier = Modifier,
+    editBadge: String? = null,
+    onTitleClick: (() -> Unit)? = null,
+    trailing: @Composable RowScope.() -> Unit = {},
+    onRefresh: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val c = gsColors
+    val density = LocalDensity.current
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val thresholdPx = with(density) { 48.dp.toPx() }
+    var pullDown by remember { mutableFloatStateOf(0f) }
+    val springSpec = remember {
+        spring<Float>(dampingRatio = 0.78f, stiffness = 380f, visibilityThreshold = 0.001f)
+    }
+    val nested = remember(thresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && pullDown > 0f) {
+                    val consume = available.y.coerceAtMost(pullDown)
+                    pullDown -= consume
+                    return Offset(0f, consume)
+                }
+                return Offset.Zero
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f && scrollState.value == 0 && source == NestedScrollSource.Drag) {
+                    pullDown = (pullDown + available.y).coerceAtMost(thresholdPx * 2f)
+                }
+                return Offset.Zero
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pullDown > thresholdPx && onRefresh != null) {
+                    val p = pullDown
+                    pullDown = 0f
+                    scope.launch {
+                        val a = Animatable(p)
+                        a.animateTo(0f, springSpec) { pullDown = value }
+                        onRefresh()
+                    }
+                    return Velocity(0f, available.y)
+                }
+                if (pullDown > 0f) {
+                    val p = pullDown
+                    pullDown = 0f
+                    scope.launch {
+                        val a = Animatable(p)
+                        a.animateTo(0f, springSpec) { pullDown = value }
+                    }
+                    return Velocity(0f, available.y)
+                }
+                return Velocity.Zero
+            }
+        }
+    }
+    val scroll = scrollState.value.toFloat()
+    val t = (scroll / thresholdPx).coerceIn(0f, 1f)
+    val pullScale = 1f + (pullDown / thresholdPx).coerceIn(0f, 1.2f) * 0.06f
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .nestedScroll(nested)
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .fillMaxSize()
+                .align(Alignment.TopCenter)
+                .verticalScroll(scrollState)
+                .statusBarsPadding()
+                .padding(top = 62.dp)
+                .padding(bottom = 146.dp)
+                .navigationBarsPadding(),
+            content = content,
+        )
+
+        // Expanded title area; scrolls up & scales into collapsed state.
+        Box(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .graphicsLayer {
+                    val sc = (1f - 0.34f * t) * pullScale
+                    scaleX = sc
+                    scaleY = sc
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    alpha = (1f - t).coerceIn(0f, 1f)
+                }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp)
+                    .padding(top = 6.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f).then(
+                        if (onTitleClick != null) Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onTitleClick,
+                        ) else Modifier
+                    ),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GsText(titleSmall, size = 13.sp, color = c.fgDim, letterSpacing = 0.2.sp, maxLines = 1)
+                        if (editBadge != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(c.accentSoft)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp)
+                            ) {
+                                GsText(editBadge, size = 10.sp, color = c.accentInk, weight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    GsText(
+                        titleBold,
+                        size = 19.sp,
+                        color = c.fg,
+                        weight = FontWeight.SemiBold,
+                        letterSpacing = (-0.2).sp,
+                        maxLines = 1,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier.graphicsLayer { alpha = (1f - t * 1.6f).coerceIn(0f, 1f) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = trailing,
+                )
+            }
+        }
+
+        // Sticky frosted navigation bar (fades from transparent to glass).
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .graphicsLayer {
+                    alpha = t
+                    translationY = (1f - t) * -10.dp.toPx()
+                }
+                .background(
+                    if (c.isDark) Color(0xFF1B1512).copy(alpha = 0.72f)
+                    else Color(0xFFFBF7F2).copy(alpha = 0.78f)
+                )
+                .statusBarsPadding()
+                .height(52.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (onTitleClick != null) {
+                        GsText(
+                            titleBold,
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onTitleClick,
+                            ),
+                            size = 17.sp,
+                            color = c.fg,
+                            weight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    } else {
+                        GsText(titleBold, size = 17.sp, color = c.fg, weight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+                Row(
+                    modifier = Modifier.graphicsLayer { alpha = t },
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = trailing,
+                )
+            }
+        }
     }
 }

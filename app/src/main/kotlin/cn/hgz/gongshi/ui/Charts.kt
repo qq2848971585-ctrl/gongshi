@@ -606,7 +606,7 @@ fun WeekdayBars(
     var rowWidthPx by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val labelW = with(density) { 24.dp.toPx() }
-    val valueW = with(density) { 52.dp.toPx() }
+    val valueW = with(density) { 58.dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
 
     fun selectRow(i: Int) {
@@ -639,10 +639,6 @@ fun WeekdayBars(
                 for (i in 0..3) {
                     val x = trackStart + trackW * i / 3f
                     drawLine(lineCol, Offset(x, 4.dp.toPx()), Offset(x, size.height - 4.dp.toPx()), 1.dp.toPx())
-                    paint.color = c.fgFaint.copy(alpha = c.fgFaint.alpha * scaleAlpha).toArgb()
-                    val v = maxV * i / 3.0
-                    val txt = if (kotlin.math.abs(v - Math.floor(v)) < 0.01) v.toInt().toString() else Engine.hoursShort(v)
-                    drawContext.canvas.nativeCanvas.drawText(txt, x, size.height - 8.dp.toPx(), paint)
                 }
             }
 
@@ -723,7 +719,7 @@ fun WeekdayBars(
                         val shown = if (p <= 0f) 0.0 else v * eased.coerceIn(0f, 1.1f)
                         val txt = if (v > 0.0) Engine.hours(shown) + "h" else "0h"
                         valPaint.color = (if (isPeak) c.accentInk else c.fgDim).copy(alpha = 0.95f).toArgb()
-                        drawContext.canvas.nativeCanvas.drawText(txt, size.width - 1.dp.toPx(), baseline, valPaint)
+                        drawContext.canvas.nativeCanvas.drawText(txt, size.width - 2.dp.toPx(), baseline, valPaint)
                     }
                 }
             }

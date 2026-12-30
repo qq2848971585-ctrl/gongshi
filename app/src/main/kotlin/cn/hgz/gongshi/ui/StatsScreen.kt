@@ -33,28 +33,27 @@ fun StatsScreen(vm: AppViewModel) {
     val cs = remember(data, y) { Engine.costStats(ledger, y, COST_NAMES) }
     val sw = remember(data, y) { rateSwitchInYear(ledger, y) }
 
-    PullRefreshBox(onRefresh = {
-        vm.refresh()
-        vm.showToast("数据已刷新")
-    }) {
-        PageColumn {
-            TopBar(
-                titleSmall = "全年分析",
-                titleBold = "$y 年",
-                trailing = {
-                    GsPill {
-                        GsText("折算", size = 12.sp, color = c.fgDim)
-                        GsText(
-                            round(ys.conv).toInt().toString(),
-                            size = 14.sp,
-                            color = c.fg,
-                            weight = FontWeight.SemiBold,
-                            num = true,
-                        )
-                        GsText("个 8h 工作日", size = 12.sp, color = c.fgDim)
-                    }
-                },
-            )
+    CollapsingPage(
+        titleSmall = "全年分析",
+        titleBold = "$y 年",
+        onRefresh = {
+            vm.refresh()
+            vm.showToast("数据已刷新")
+        },
+        trailing = {
+            GsPill {
+                GsText("折算", size = 12.sp, color = c.fgDim)
+                GsText(
+                    round(ys.conv).toInt().toString(),
+                    size = 14.sp,
+                    color = c.fg,
+                    weight = FontWeight.SemiBold,
+                    num = true,
+                )
+                GsText("个 8h 工作日", size = 12.sp, color = c.fgDim)
+            }
+        },
+    ) {
             ScreenWrap {
                 // 1. 4 格概览
                 GsCard(staggerIndex = 1) {
@@ -92,7 +91,7 @@ fun StatsScreen(vm: AppViewModel) {
                 // 2. 月度工时柱状
                 GsCard(staggerIndex = 2) {
                     CardHeader("月度工时") {
-                        LinkText("本月明细 ›", onClick = { vm.sheet = cn.hgz.gongshi.Sheet.MonthDetail(curM.coerceIn(1, 12)) })
+                        GsText("单位：小时", size = 12.5.sp, color = c.fgDim)
                     }
                     MonthlyBars(
                         ye = ys,
@@ -176,5 +175,4 @@ fun StatsScreen(vm: AppViewModel) {
                 }
             }
         }
-    }
 }
