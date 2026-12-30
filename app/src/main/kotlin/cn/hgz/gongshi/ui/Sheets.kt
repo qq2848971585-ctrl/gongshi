@@ -1437,15 +1437,101 @@ private fun NoteCardMorphOverlay(vm: AppViewModel, date: String) {
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = contentAlpha }
-                    .verticalScroll(rememberScrollState())
                     .imePadding()
-                    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 16.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
             ) {
-                DayEditCardContent(vm, date)
+                CompactNoteCardContent(vm, date)
             }
         }
     }
     if (!visible && !openedOnce) {
         // no-op
+    }
+}
+
+
+/** Compact note-card content shown inside the fluid-morphed Today card: back, 6 expense cells, note box, save. */
+@Composable
+private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
+    val c = gsColors
+    val data = vm.data
+    val ledger = remember(data) { Engine.viewOf(vm.work) }
+    val rec = remember(data, date) { ledger.days[date] }
+    var note by remember(data, date) { mutableStateOf(rec?.note ?: "") }
+    val costs = remember(data, date) {
+        mutableStateMapOf<String, String>().also { map ->
+            val src = Engine.costOf(ledger, date)
+            COST_NAMES.forEach { tag ->
+                val v = src[tag] ?: 0.0
+                map[tag] = if (v > 0) formatCost(v) else ""
+            }
+        }
+    }
+    val hours = remember(data, date) { Engine.sanitize(Engine.hoursOf(ledger, date)) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(c.surface2)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { vm.closeSheet() },
+                    )
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                GsText("‹ 返回", size = 12.sp, color = c.fgDim, weight = FontWeight.SemiBold)
+            }
+            GsText("备注", size = 14.sp, color = c.fg, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            GsText(
+                date.substring(5),
+                size = 11.5.sp,
+                color = c.fgDim,
+                num = true,
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            COST_NAMES.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { tag ->
+                        CostCell(tag, costs[tag] ?: "", { costs[tag] = it }, Modifier.weight(1f))
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        GsField(
+            label = "备注",
+            value = note,
+            onValueChange = { note = it.take(200) },
+            placeholder = "写点当天的情况，可留空",
+            singleLine = false,
+            minHeight = 52.dp,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GsButton(
+                "保存",
+                onClick = {
+                    val parsed = HashMap<String, Double>()
+                    for (tag in COST_NAMES) {
+                        val v = costs[tag]?.trim()?.toDoubleOrNull() ?: 0.0
+                        if (v.isFinite() && v > 0) parsed[tag] = v
+                    }
+                    vm.saveDay(date, hours, note, parsed)
+                },
+                modifier = Modifier.weight(1f),
+                small = true,
+            )
+        }
     }
 }

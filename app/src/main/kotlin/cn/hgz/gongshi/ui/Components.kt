@@ -1168,7 +1168,8 @@ fun CollapsingPage(
     }
     val scroll = scrollState.value.toFloat()
     val t = (scroll / thresholdPx).coerceIn(0f, 1f)
-    val pullScale = 1f + (pullDown / thresholdPx).coerceIn(0f, 1.2f) * 0.06f
+    val pullFrac = (pullDown / thresholdPx).coerceIn(0f, 1f)
+    val pullScale = 1f + pullFrac * 0.06f
 
     Box(
         modifier = modifier
@@ -1222,7 +1223,24 @@ fun CollapsingPage(
                     ),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GsText(titleSmall, size = 13.sp, color = c.fgDim, letterSpacing = 0.2.sp, maxLines = 1)
+                        // On pull-down the small title grows and glides toward the centre.
+                        Box {
+                            GsText(
+                                titleSmall,
+                                modifier = Modifier.graphicsLayer {
+                                    val f = (pullDown / thresholdPx).coerceIn(0f, 1f)
+                                    scaleX = 1f + f * 0.85f
+                                    scaleY = 1f + f * 0.85f
+                                    translationX = f * (55.dp.toPx())
+                                    translationY = f * (2.dp.toPx())
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                },
+                                size = 13.sp,
+                                color = c.fgDim,
+                                letterSpacing = 0.2.sp,
+                                maxLines = 1,
+                            )
+                        }
                         if (editBadge != null) {
                             Box(
                                 modifier = Modifier
