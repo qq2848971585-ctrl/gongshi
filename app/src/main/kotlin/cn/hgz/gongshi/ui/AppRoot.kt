@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -952,12 +953,16 @@ private fun SimpleSplashOverlay(opening: Boolean) {
 
 @Composable
 private fun GoalConfettiHost(vm: AppViewModel) {
-    val key = vm.goalCelebrateKey
-    val active = vm.page == 0 && key != null
-    GoalConfettiOverlay(
-        triggerId = vm.goalCelebrateId,
-        active = active,
-        accentSpec = accentSpec(vm.accent),
-        modifier = Modifier.fillMaxSize(),
-    )
+    val ready = vm.hasGoalCelebrationReady
+    val active = vm.page == 0 && ready && vm.goalCelebrateId > 0
+    if (active) {
+        key(vm.goalCelebrateId) {
+            GoalConfettiOverlay(
+                triggerId = vm.goalCelebrateId,
+                active = true,
+                accentSpec = accentSpec(vm.accent),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
 }

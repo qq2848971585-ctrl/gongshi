@@ -85,6 +85,13 @@ fun HomeScreen(vm: AppViewModel) {
             ringPulse.snapTo(1f)
         }
     }
+    // Whatever the animation mode, reaching a new goal on the visible home page must always celebrate.
+    LaunchedEffect(goalDone, pageActive, riseTrigger, data, gp?.raw) {
+        if (goalDone && pageActive && riseTrigger == 2) {
+            val ck = vm.goalCelebrateKey
+            if (ck != null) vm.consumeGoalCelebration(member?.id ?: "", ck)
+        }
+    }
     val stageScale by animateFloatAsState(
         targetValue = if (vm.chartOpen && !simpleAnim) 1.055f else 1f,
         animationSpec = tween(if (simpleAnim) 0 else 550, easing = FastOutSlowInEasing),

@@ -119,10 +119,16 @@ fun GoalConfettiOverlay(
     modifier: Modifier = Modifier,
 ) {
     var pieces by remember { mutableStateOf<List<ConfettiPiece>?>(null) }
+    var startedFor by remember { mutableStateOf(0) }
     val progress = remember { Animatable(0f) }
     val maxLife = 4.5f
     LaunchedEffect(triggerId, active) {
-        if (triggerId <= 0 || !active || pieces != null) return@LaunchedEffect
+        if (!active) {
+            // Do not start while the host page/screen is hidden; a pending trigger waits for visibility.
+            return@LaunchedEffect
+        }
+        if (triggerId <= 0 || startedFor == triggerId) return@LaunchedEffect
+        startedFor = triggerId
         val rnd = Random(System.nanoTime())
         val palette = listOf(
             accentSpec.lightColor,
@@ -160,11 +166,15 @@ fun GoalConfettiOverlay(
             )
         }
         progress.snapTo(0f)
-        progress.animateTo(maxLife, tween((maxLife * 1000).toInt(), easing = LinearEasing))
-        pieces = null
+        try {
+            progress.animateTo(maxLife, tween((maxLife * 1000).toInt(), easing = LinearEasing))
+        } finally {
+            pieces = null
+        }
     }
     val list = pieces
-    if (!active || list == null) return
+    // Keep drawing while the burst is alive even if the user pages away mid-flight; no expensive work at rest.
+    if (list == null || triggerId <= 0) return
     Canvas(modifier.fillMaxSize()) {
         val t = progress.value
         val sx = size.width / 1440f

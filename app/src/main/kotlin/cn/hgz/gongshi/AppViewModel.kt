@@ -142,6 +142,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Whether a freshly completed goal is waiting for the home page; UI observes this and shows confetti. */
+    val hasGoalCelebrationReady: Boolean get() = pendingCelebrateKey != null
+
+    /** True when a celebration was triggered and has not yet been consumed by the home page. */
+    val hasPendingGoalCelebration: Boolean get() = pendingCelebrateKey != null
+
     /** Returns the pending key for the home page, or null if the current goal is not complete / already handled. */
     private fun pendingKeyForCurrentState(key: String, done: Boolean): String? {
         if (!done) return null
