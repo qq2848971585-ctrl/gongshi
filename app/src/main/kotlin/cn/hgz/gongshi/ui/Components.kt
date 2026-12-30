@@ -1222,19 +1222,13 @@ fun CollapsingPage(
                         ) else Modifier
                     ),
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // On pull-down the small title grows and glides toward the centre.
-                        Box {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(modifier = Modifier.graphicsLayer { alpha = (1f - (pullDown / thresholdPx).coerceIn(0f, 1f)).coerceIn(0f, 1f) }) {
                             GsText(
                                 titleSmall,
-                                modifier = Modifier.graphicsLayer {
-                                    val f = (pullDown / thresholdPx).coerceIn(0f, 1f)
-                                    scaleX = 1f + f * 0.85f
-                                    scaleY = 1f + f * 0.85f
-                                    translationX = f * (55.dp.toPx())
-                                    translationY = f * (2.dp.toPx())
-                                    transformOrigin = TransformOrigin(0f, 0.5f)
-                                },
                                 size = 13.sp,
                                 color = c.fgDim,
                                 letterSpacing = 0.2.sp,
@@ -1269,6 +1263,31 @@ fun CollapsingPage(
                 )
             }
         }
+
+        // Pull-down centered growing title: starts as the small title position and glides to centre.
+        Box(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 6.dp + 4.dp * pullFrac),
+            contentAlignment = Alignment.Center,
+        ) {
+            val f = (pullDown / thresholdPx).coerceIn(0f, 1f)
+            if (f > 0.001f) {
+                Box(
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = 1f + f * 0.95f
+                        scaleY = 1f + f * 0.95f
+                        alpha = f.coerceIn(0f, 1f)
+                    }
+                ) {
+                    GsText(titleSmall, size = 13.sp, color = c.fg, weight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        }
+
 
         // Sticky frosted navigation bar (fades from transparent to glass).
         Box(

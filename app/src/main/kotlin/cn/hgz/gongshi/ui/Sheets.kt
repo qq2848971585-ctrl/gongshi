@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1438,7 +1439,8 @@ private fun NoteCardMorphOverlay(vm: AppViewModel, date: String) {
                     .fillMaxSize()
                     .graphicsLayer { alpha = contentAlpha }
                     .imePadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
             ) {
                 CompactNoteCardContent(vm, date)
             }
@@ -1468,9 +1470,9 @@ private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
         }
     }
     val hours = remember(data, date) { Engine.sanitize(Engine.hoursOf(ledger, date)) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(30.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1483,55 +1485,110 @@ private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
                         indication = null,
                         onClick = { vm.closeSheet() },
                     )
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                GsText("‹ 返回", size = 12.sp, color = c.fgDim, weight = FontWeight.SemiBold)
+                GsText("‹ 返回", size = 11.5.sp, color = c.fgDim, weight = FontWeight.SemiBold)
             }
-            GsText("备注", size = 14.sp, color = c.fg, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            GsText(
-                date.substring(5),
-                size = 11.5.sp,
-                color = c.fgDim,
-                num = true,
-            )
+            GsText("备注", size = 13.5.sp, color = c.fg, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            GsText(date.substring(5), size = 11.sp, color = c.fgDim, num = true)
         }
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Spacer(Modifier.height(6.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             COST_NAMES.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     pair.forEach { tag ->
-                        CostCell(tag, costs[tag] ?: "", { costs[tag] = it }, Modifier.weight(1f))
+                        CompactCostCell(tag, costs[tag] ?: "", { costs[tag] = it }, Modifier.weight(1f))
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
         }
-        GsField(
-            label = "备注",
+        Spacer(Modifier.height(6.dp))
+        BasicTextField(
             value = note,
             onValueChange = { note = it.take(200) },
-            placeholder = "写点当天的情况，可留空",
-            singleLine = false,
-            minHeight = 52.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(c.surface2)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            textStyle = TextStyle(color = c.fg, fontSize = 13.sp),
+            cursorBrush = SolidColor(c.accent),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (note.isEmpty()) {
+                        GsText("备注（可留空）", size = 12.5.sp, color = c.fgFaint)
+                    }
+                    inner()
+                }
+            },
         )
+        Spacer(Modifier.height(7.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GsButton(
-                "保存",
-                onClick = {
-                    val parsed = HashMap<String, Double>()
-                    for (tag in COST_NAMES) {
-                        val v = costs[tag]?.trim()?.toDoubleOrNull() ?: 0.0
-                        if (v.isFinite() && v > 0) parsed[tag] = v
-                    }
-                    vm.saveDay(date, hours, note, parsed)
-                },
-                modifier = Modifier.weight(1f),
-                small = true,
-            )
+            GsText("只改备注与报销，工时保持不变", size = 10.5.sp, color = c.fgFaint, modifier = Modifier.weight(1f), maxLines = 1)
+            Box(
+                modifier = Modifier
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Brush.linearGradient(listOf(c.accent2, c.accentBtn)))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            val parsed = HashMap<String, Double>()
+                            for (tag in COST_NAMES) {
+                                val v = costs[tag]?.trim()?.toDoubleOrNull() ?: 0.0
+                                if (v.isFinite() && v > 0) parsed[tag] = v
+                            }
+                            vm.saveDay(date, hours, note, parsed)
+                        },
+                    )
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                GsText("保存", size = 12.5.sp, color = c.onPrimary, weight = FontWeight.SemiBold)
+            }
         }
+    }
+}
+
+@Composable
+private fun CompactCostCell(tag: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val c = gsColors
+    Row(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(c.surface2)
+            .padding(horizontal = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        GsText(tag, size = 12.sp, color = c.fgDim, weight = FontWeight.SemiBold, maxLines = 1)
+        BasicTextField(
+            value = value,
+            onValueChange = { raw -> onChange(raw.filter { it.isDigit() || it == '.' }.take(9)) },
+            modifier = Modifier.weight(1f),
+            textStyle = TextStyle(
+                color = c.fg,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight(620),
+                textAlign = TextAlign.End,
+            ),
+            singleLine = true,
+            cursorBrush = SolidColor(c.accent),
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterEnd) {
+                    if (value.isEmpty()) GsText("0.00", size = 11.5.sp, color = c.fgFaint)
+                    inner()
+                }
+            },
+        )
     }
 }
