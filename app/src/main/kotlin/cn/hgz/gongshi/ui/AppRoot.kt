@@ -144,6 +144,7 @@ fun AppRoot(vm: AppViewModel) {
                     SheetHost(vm)
                     RippleOverlay(vm)
                     ConfirmHost(vm)
+                    GoalConfettiHost(vm)
                 }
             }
             ToastHost(vm)
@@ -946,4 +947,17 @@ private fun SimpleSplashOverlay(opening: Boolean) {
             )
         }
     }
+}
+
+
+@Composable
+private fun GoalConfettiHost(vm: AppViewModel) {
+    val key = vm.goalCelebrateKey
+    val active = vm.page == 0 && key != null
+    GoalConfettiOverlay(
+        triggerId = vm.goalCelebrateId,
+        active = active,
+        accentSpec = accentSpec(vm.accent),
+        modifier = Modifier.fillMaxSize(),
+    )
 }

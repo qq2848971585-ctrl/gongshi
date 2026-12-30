@@ -76,6 +76,8 @@ fun HomeScreen(vm: AppViewModel) {
     val ringPulse = remember { Animatable(1f) }
     LaunchedEffect(goalReady, data, gp?.raw) {
         if (goalReady) {
+            val key = vm.goalCelebrateKey
+            if (key != null) vm.consumeGoalCelebration(member?.id ?: "", key)
             ringPulse.snapTo(1f)
             ringPulse.animateTo(1.06f, tween(400, easing = FastOutSlowInEasing))
             ringPulse.animateTo(1f, tween(500, easing = FastOutSlowInEasing))

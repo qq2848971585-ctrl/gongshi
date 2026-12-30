@@ -124,6 +124,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var ripple by mutableStateOf<RippleSpec?>(null)
         private set
+    /** Incremented when a month goal transitions from not-done to done (or data changes to a done state). */
+    var goalCelebrateId by mutableIntStateOf(0)
+        private set
+    /** Last goal key and its completion state (in-memory): confetti plays on a not-done -> done transition. */
+    private var prevGoalKey: String? = null
+    private var prevGoalDone: Boolean = false
+    private var pendingCelebrateKey: String? = null
+    private var pendingCelebrateMember: String? = null
+
+    /** Called by the home page when it is visible and the goal is complete. Plays confetti once per transition. */
+    fun consumeGoalCelebration(memberId: String, key: String) {
+        if (pendingCelebrateKey == key && pendingCelebrateMember == memberId + "|" + key) {
+            pendingCelebrateKey = null
+            pendingCelebrateMember = null
+            goalCelebrateId++
+        }
+    }
+
+    /** Returns the pending key for the home page, or null if the current goal is not complete / already handled. */
+    private fun pendingKeyForCurrentState(key: String, done: Boolean): String? {
+        if (!done) return null
+        if (pendingCelebrateKey == key) return key
+        return null
+    }
 
     // Home
     var chartOpen by mutableStateOf(false)
@@ -163,6 +187,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             lastCommittedState = st.deepCopy()
             lastHasData = dataWeight(st) > 0
             migrationRequired = LegacyMigration.needsMigration(appCtx)
+            // Baseline the goal state after loading so an already-complete goal on cold start doesn't fire confetti.
+            currentGoalState()?.let { st ->
+                prevGoalKey = st.first
+                prevGoalDone = st.second
+            }
             loaded = true
             if (loadedState == null) {
                 val snapshot = st.deepCopy()
@@ -198,6 +227,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         lastCommittedState = frozen
         lastHasData = dataWeight(w) > 0
         data = AppData(w, ++rev)
+        checkGoalCelebration()
         // JSON export/backup write, Room persistence and widget snapshot/broadcasts all run off the main thread.
         scope.launch {
             saveMutex.withLock {
@@ -214,6 +244,61 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun recompute() {
         data = AppData(work, ++rev)
+        checkGoalCelebration()
+    }
+
+    private fun currentGoalState(): Pair<String, Boolean>? {
+        val w = work
+        val member = w.activeMember() ?: return null
+        val g = member.goal ?: return null
+        if (!(g.value > 0)) return null
+        val y = LocalDate.now().year
+        val m = LocalDate.now().monthValue
+        if (g.month.isNotEmpty() && g.month != "$y-${Engine.pad(m)}") return null
+        val ledger = Engine.viewOf(w)
+        val ms = Engine.monthStats(ledger, y, m)
+        val cur = if (g.type == "money") ms.cents / 100.0 else ms.hours
+        val done = cur / g.value >= 1f
+        val key = "${member.id}|${g.type}|${y}-${Engine.pad(m)}|${g.month}"
+        return key to done
+    }
+
+    private fun checkGoalCelebration() {
+        val st = currentGoalState()
+        if (st == null) {
+            prevGoalKey = null
+            prevGoalDone = false
+            pendingCelebrateKey = null
+            pendingCelebrateMember = null
+            return
+        }
+        val (key, done) = st
+        val becameDone = done && prevGoalKey == key && !prevGoalDone
+        if (becameDone) {
+            pendingCelebrateKey = key
+            pendingCelebrateMember = key
+        } else if (!done) {
+            pendingCelebrateKey = null
+            pendingCelebrateMember = null
+        }
+        prevGoalKey = key
+        prevGoalDone = done
+    }
+
+    /** Returns true when a pending celebration exists for the current home page state; marks it as armed. */
+    fun isGoalCelebrationPending(key: String): Boolean = pendingCelebrateKey == key
+
+    /** Returns the pending celebration key (or null) for the current state. */
+    val goalCelebrateKey: String? get() {
+        val st = currentGoalState() ?: return null
+        return pendingKeyForCurrentState(st.first, st.second)
+    }
+
+    fun resetGoalCelebrationTracking() {
+        prevGoalKey = null
+        prevGoalDone = false
+        pendingCelebrateKey = null
+        pendingCelebrateMember = null
     }
 
     fun refresh() {
@@ -1010,6 +1095,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val got = XlsxReader.extract(wb)
                     if (!ensureWritable()) return@launch
                     val (nd, np) = Backup.applyXlsx(work, got, mode)
+                    resetGoalCelebrationTracking()
                     commit()
                     showToast("从 Excel 读入 $nd 天 · $np 笔发薪")
                 } catch (e: Exception) {
@@ -1021,6 +1107,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val res = Backup.importJson(work, text, mode)
                     calYear = work.profile.year
                     calMonth = LocalDate.now().monthValue
+                    resetGoalCelebrationTracking()
                     commit()
                     showToast(importResultMessage(res))
                 } catch (e: Exception) {
@@ -1099,6 +1186,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun performRestore(st: WorkState, raw: String, n: Int) {
+        resetGoalCelebrationTracking()
         data = AppData(st, ++rev)
         lastCommittedState = st.deepCopy()
         lastHasData = dataWeight(st) > 0
@@ -1134,6 +1222,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 if (hadLegacy) LegacyMigration.markPendingDelete(appCtx)
             }
             val st = defaultState()
+            resetGoalCelebrationTracking()
             data = AppData(st, ++rev)
             lastCommittedState = st.deepCopy()
             lastHasData = false
@@ -1177,6 +1266,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetData() {
+        resetGoalCelebrationTracking()
         val w = work
         val targets: List<Job> = if (w.isAllJobs()) Engine.jobs(w) else listOfNotNull(Engine.activeJob(w))
         for (j in targets) {
