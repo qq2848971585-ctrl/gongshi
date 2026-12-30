@@ -254,7 +254,13 @@ fun HomeScreen(vm: AppViewModel) {
                 // ---- 今天 ----
                 GsCard(staggerIndex = 2) {
                     CardHeader("今天 · ${d.second} 月 ${d.third} 日 ${Engine.weekdayCN(t)}") {
-                        PillButton("备注", onClick = { vm.sheet = Sheet.DayEdit(t) })
+                        FluidMorphNoteButtonV2(
+                            expanded = vm.sheet is Sheet.DayEdit && (vm.sheet as Sheet.DayEdit).date == t,
+                            onBounds = { vm.noteMorphRect = it },
+                            onClick = { vm.sheet = Sheet.DayEdit(t) },
+                        ) {
+                            GsText("备注", size = 12.5.sp, color = c.accentInk, weight = FontWeight.SemiBold)
+                        }
                     }
                     Box(
                         modifier = Modifier

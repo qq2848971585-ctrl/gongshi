@@ -138,6 +138,9 @@ fun buildGsColors(dark: Boolean, accentId: String?): GsColors {
 
 enum class AnimMode { Full, Simple }
 
+/** Master high-frame-rate switch: all animations are allowed to run at display refresh rate (120Hz on supported devices). */
+val LocalHighFps = staticCompositionLocalOf { true }
+
 val LocalAnimMode = staticCompositionLocalOf { AnimMode.Full }
 
 val LocalGsColors = staticCompositionLocalOf { buildGsColors(false, "amber") }

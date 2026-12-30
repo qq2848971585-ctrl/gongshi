@@ -130,7 +130,7 @@ fun AppRoot(vm: AppViewModel) {
     val animMode = if (vm.animMode == "simple") AnimMode.Simple else AnimMode.Full
 
     GsThemeProvider(dark = dark, accent = vm.accent) {
-      CompositionLocalProvider(LocalAnimMode provides animMode) {
+      CompositionLocalProvider(LocalAnimMode provides animMode, LocalHighFps provides true) {
         val c = gsColors
         Box(Modifier.fillMaxSize().background(c.bg)) {
             if (!vm.privacyAccepted) {
@@ -953,12 +953,12 @@ private fun SimpleSplashOverlay(opening: Boolean) {
 
 @Composable
 private fun GoalConfettiHost(vm: AppViewModel) {
-    val ready = vm.hasGoalCelebrationReady
-    val active = vm.page == 0 && ready && vm.goalCelebrateId > 0
-    if (active) {
-        key(vm.goalCelebrateId) {
+    val id = vm.goalCelebrateVisibleId
+    val show = vm.page == 0 && id > 0
+    if (show) {
+        key(id) {
             GoalConfettiOverlay(
-                triggerId = vm.goalCelebrateId,
+                triggerId = id,
                 active = true,
                 accentSpec = accentSpec(vm.accent),
                 modifier = Modifier.fillMaxSize(),

@@ -323,6 +323,7 @@ fun MonthlyBars(
     currentMonth: Int,
     switchPct: Float?,
     modifier: Modifier = Modifier,
+    onMonthDetail: ((Int) -> Unit)? = null,
 ) {
     val c = gsColors
     val simpleAnim = LocalAnimMode.current == AnimMode.Simple
@@ -572,53 +573,199 @@ internal fun springEaseOvershoot6(t: Float): Float {
     return pos.coerceIn(0f, 1.12f)
 }
 
+/**
+ * Weekday distribution with the same spring motion as MonthlyBars: weekday rows sequentially grow
+ * from the left with overshoot, top value counts up, tap press/pop and a detail bubble.
+ */
 @Composable
 fun WeekdayBars(
     wd: DoubleArray,
     modifier: Modifier = Modifier,
 ) {
     val c = gsColors
+    val simpleAnim = LocalAnimMode.current == AnimMode.Simple
+    val pageActive = LocalPageActive.current
+    val rise = LocalRiseTrigger.current
+    val active = pageActive && rise == 2
+    val playKey: Any? = if (active) wd.sum() else null
     val maxV = (wd.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
-    val growAnim = rememberGrowAnim(wd.sum(), 700)
     val names = listOf("一", "二", "三", "四", "五", "六", "日")
+
+    // Whole-chart timeline in seconds: 0.5s scale fade, then 7 rows every 80ms, each ~0.62s with spring overshoot.
+    val timeline = remember(playKey) { Animatable(if (playKey == null || simpleAnim) 10f else 0f) }
+    LaunchedEffect(playKey) {
+        if (playKey == null) return@LaunchedEffect
+        if (simpleAnim) timeline.snapTo(10f) else {
+            timeline.snapTo(0f)
+            timeline.animateTo(3.6f, tween(3600, easing = LinearEasing))
+        }
+    }
+    var selected by remember(playKey) { mutableStateOf<Int?>(null) }
+    val pressAnim = remember(playKey) { Animatable(1f) }
+    val pressScope = rememberCoroutineScope()
+    var rowWidthPx by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val labelW = with(density) { 24.dp.toPx() }
+    val valueW = with(density) { 52.dp.toPx() }
+    val gap = with(density) { 10.dp.toPx() }
+
+    fun selectRow(i: Int) {
+        selected = i
+        pressScope.launch {
+            pressAnim.snapTo(0.86f)
+            pressAnim.animateTo(1f, spring(dampingRatio = 0.42f, stiffness = 420f, visibilityThreshold = 0.002f))
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
-        names.forEachIndexed { i, n ->
-            val v = wd.getOrElse(i) { 0.0 }
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GsText(n, modifier = Modifier.width(24.dp), size = 12.sp, color = c.fgDim)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(9.dp)
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(c.surface2)
-                ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(238.dp)
+                .onSizeChanged { rowWidthPx = it.width.toFloat() }
+        ) {
+            // 1) Scale ticks fade in first (0..0.5s).
+            Canvas(Modifier.fillMaxSize()) {
+                val t = timeline.value
+                val fadeIn = if (simpleAnim) 1f else (t / 0.5f).coerceIn(0f, 1f)
+                val scaleAlpha = fadeIn * 0.85f
+                val trackStart = labelW + gap
+                val trackW = (size.width - labelW - valueW - gap * 2f).coerceAtLeast(1f)
+                val lineCol = c.line.copy(alpha = c.line.alpha * scaleAlpha)
+                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 9.sp.toPx()
+                    textAlign = android.graphics.Paint.Align.CENTER
+                }
+                for (i in 0..3) {
+                    val x = trackStart + trackW * i / 3f
+                    drawLine(lineCol, Offset(x, 4.dp.toPx()), Offset(x, size.height - 4.dp.toPx()), 1.dp.toPx())
+                    paint.color = c.fgFaint.copy(alpha = c.fgFaint.alpha * scaleAlpha).toArgb()
+                    val v = maxV * i / 3.0
+                    val txt = if (kotlin.math.abs(v - Math.floor(v)) < 0.01) v.toInt().toString() else Engine.hoursShort(v)
+                    drawContext.canvas.nativeCanvas.drawText(txt, x, size.height - 8.dp.toPx(), paint)
+                }
+            }
+
+            // 2) Bars + count-up numbers on a single Canvas (draw invalidation only, no per-frame recomposition).
+            Canvas(Modifier.fillMaxSize()) {
+                val t = timeline.value
+                val trackStart = labelW + gap
+                val trackW = (size.width - labelW - valueW - gap * 2f).coerceAtLeast(1f)
+                val rowH = size.height / 7f
+                val namePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 12.sp.toPx()
+                    textAlign = android.graphics.Paint.Align.LEFT
+                }
+                val valPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = 12.sp.toPx()
+                    textAlign = android.graphics.Paint.Align.RIGHT
+                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                }
+                val peakIdx = wd.indices.maxByOrNull { wd[it] } ?: -1
+                names.forEachIndexed { i, n ->
+                    val v = wd.getOrElse(i) { 0.0 }
+                    val isPeak = i == peakIdx && v > 0.0
+                    val delaySec = 0.5f + i * 0.08f
+                    val p = if (simpleAnim) 1f else ((t - delaySec) / 0.62f).coerceIn(0f, 1f)
+                    val eased = if (simpleAnim) 1f else springEaseOvershoot6(p)
+                    val cy = rowH * i + rowH * 0.5f
+                    val trackH = 9.dp.toPx()
+                    val trackTop = cy - trackH * 0.5f
+
+                    // Background track.
+                    drawRoundRect(
+                        color = c.surface2,
+                        topLeft = Offset(trackStart, trackTop),
+                        size = Size(trackW, trackH),
+                        cornerRadius = CornerRadius(trackH * 0.5f),
+                    )
+                    val frac = ((v / maxV).toFloat().coerceIn(0f, 1f))
+                    val grow = if (p <= 0f) 0f else eased.coerceAtLeast(0f)
+                    val isSelected = selected == i
+                    val fillW = trackW * frac * grow
+                    val baseCol = if (isPeak) c.accent else Color(
+                        red = c.accent.red * 0.38f + c.fgDim.red * 0.34f,
+                        green = c.accent.green * 0.38f + c.fgDim.green * 0.34f,
+                        blue = c.accent.blue * 0.38f + c.fgDim.blue * 0.34f,
+                        alpha = 1f,
+                    )
+                    val fillCol = if (isPeak) baseCol else baseCol.copy(alpha = if (c.isDark) 0.74f else 0.68f)
+                    if (grow > 0.001f && v > 0.0) {
+                        val press = if (isSelected) pressAnim.value else 1f
+                        val sw = 1f + (press - 1f) * 0.35f
+                        val sh = 1f + (press - 1f) * 0.6f
+                        val drawH = trackH * sh
+                        val drawTop = cy - drawH * 0.5f
+                        val drawW = (trackW * frac * grow * (1f + (press - 1f) * 0.2f)).coerceAtLeast(trackH * 0.6f)
+                        if (isSelected) {
+                            drawRoundRect(
+                                color = c.accent.copy(alpha = 0.22f),
+                                topLeft = Offset(trackStart - 1.5.dp.toPx(), drawTop - 1.5.dp.toPx()),
+                                size = Size(drawW * sw + 3.dp.toPx(), drawH + 3.dp.toPx()),
+                                cornerRadius = CornerRadius(drawH),
+                            )
+                        }
+                        drawRoundRect(
+                            color = fillCol,
+                            topLeft = Offset(trackStart, drawTop),
+                            size = Size(drawW * sw, drawH),
+                            cornerRadius = CornerRadius(drawH),
+                        )
+                    }
+
+                    // Weekday name.
+                    namePaint.color = (if (isSelected || isPeak) c.accentInk else c.fgDim).toArgb()
+                    val baseline = cy - (namePaint.fontMetrics.ascent + namePaint.fontMetrics.descent) * 0.5f
+                    drawContext.canvas.nativeCanvas.drawText(n, 0f, baseline, namePaint)
+
+                    // Count-up value at right, follows the exact spring progress.
+                    if (!isSelected) {
+                        val shown = if (p <= 0f) 0.0 else v * eased.coerceIn(0f, 1.1f)
+                        val txt = if (v > 0.0) Engine.hours(shown) + "h" else "0h"
+                        valPaint.color = (if (isPeak) c.accentInk else c.fgDim).copy(alpha = 0.95f).toArgb()
+                        drawContext.canvas.nativeCanvas.drawText(txt, size.width - 1.dp.toPx(), baseline, valPaint)
+                    }
+                }
+            }
+
+            // 3) Tap targets.
+            Column(Modifier.fillMaxSize()) {
+                for (i in 0 until 7) {
                     Box(
                         modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth((v / maxV).toFloat().coerceIn(0f, 1f))
-                            .graphicsLayer {
-                                scaleX = growAnim.value
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                            }
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(Brush.horizontalGradient(listOf(c.accent2, c.accent)))
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { selectRow(i) }
                     )
                 }
-                GsText(
-                    Engine.hours(v) + "h",
-                    modifier = Modifier.width(52.dp),
-                    size = 12.sp,
-                    color = c.fgDim,
-                    weight = FontWeight.SemiBold,
-                    textAlign = TextAlign.End,
-                    num = true,
-                    maxLines = 1,
-                )
+            }
+
+            // 4) Detail bubble above the selected row.
+            val sel = selected
+            if (sel != null) {
+                val v = wd.getOrElse(sel) { 0.0 }
+                val rowH = with(density) { 34.dp.toPx() }
+                val bubbleH = rowH
+                val by = (rowH * sel - bubbleH - with(density) { 2.dp.toPx() }).coerceAtLeast(0f)
+                val bubbleW = with(density) { 92.dp.toPx() }
+                val bx = ((rowWidthPx - bubbleW) * 0.5f).coerceAtLeast(0f)
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(bx.roundToInt(), by.roundToInt()) }
+                        .width(92.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (c.isDark) Color(0xFF2E241D) else Color(0xFFFFFFFF))
+                        .border(1.dp, c.accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        GsText("周${names[sel]}", size = 9.5.sp, color = c.accentInk, weight = FontWeight.SemiBold)
+                        GsText("${Engine.hours(v)} h", size = 10.5.sp, color = c.fg, weight = FontWeight.SemiBold, num = true, maxLines = 1)
+                    }
+                }
             }
         }
     }

@@ -319,7 +319,7 @@ private fun HeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 14.dp)
-            .then(riseModifier(0, tilt = true, maxDeg = 5f))
+            .then(riseModifier(0))
             .shadow(
                 elevation = if (c.isDark) 4.dp else 8.dp,
                 shape = shape,

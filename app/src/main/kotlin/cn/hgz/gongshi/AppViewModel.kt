@@ -85,6 +85,7 @@ sealed interface Sheet {
     data object Privacy : Sheet
     data object Permissions : Sheet
     data object Filing : Sheet
+    data class MonthDetail(val month: Int) : Sheet
 }
 
 @Stable
@@ -119,6 +120,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var page by mutableIntStateOf(0)
     var sheet by mutableStateOf<Sheet?>(null)
+    /** Source capsule bounds in window coordinates for the fluid note-morph transition. */
+    var noteMorphRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
     var confirm by mutableStateOf<ConfirmRequest?>(null)
     var toast by mutableStateOf<ToastMsg?>(null)
         private set
@@ -126,6 +129,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     /** Incremented when a month goal transitions from not-done to done (or data changes to a done state). */
     var goalCelebrateId by mutableIntStateOf(0)
+        private set
+    var goalCelebrateVisibleId by mutableIntStateOf(0)
         private set
     /** Last goal key and its completion state (in-memory): confetti plays on a not-done -> done transition. */
     private var prevGoalKey: String? = null
@@ -138,7 +143,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (pendingCelebrateKey == key && pendingCelebrateMember == memberId + "|" + key) {
             pendingCelebrateKey = null
             pendingCelebrateMember = null
-            goalCelebrateId++
+            val newId = goalCelebrateId + 1
+            goalCelebrateId = newId
+            goalCelebrateVisibleId = newId
+            scope.launch {
+                delay(4800)
+                if (goalCelebrateVisibleId == newId) goalCelebrateVisibleId = 0
+            }
         }
     }
 

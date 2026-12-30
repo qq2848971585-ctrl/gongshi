@@ -6,6 +6,7 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -70,6 +71,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
@@ -144,8 +147,6 @@ val LocalPageActive = compositionLocalOf { true }
 fun riseModifier(
     index: Int,
     pressScale: State<Float>? = null,
-    tilt: Boolean = false,
-    maxDeg: Float = 5f,
 ): Modifier {
     if (LocalAnimMode.current == AnimMode.Simple) return Modifier
     val trigger = LocalRiseTrigger.current
@@ -170,68 +171,6 @@ fun riseModifier(
                 if (index > 0) delay((index * 35).coerceAtMost(140).toLong())
                 anim.animateTo(1f, tween(durationMillis = 300, easing = FastOutSlowInEasing))
             }
-        }
-    }
-
-    var tiltModifier: Modifier = Modifier
-    if (tilt) {
-        val rx = remember { mutableFloatStateOf(0f) }
-        val ry = remember { mutableFloatStateOf(0f) }
-        val tiltPressed = remember { mutableStateOf(false) }
-        val tiltScaleState = animateFloatAsState(
-            targetValue = if (tiltPressed.value) 1.012f else 1f,
-            animationSpec = tween(140),
-            label = "tiltScale",
-        )
-        val w = remember { mutableFloatStateOf(1f) }
-        val h = remember { mutableFloatStateOf(1f) }
-        tiltModifier = Modifier
-            .onGloballyPositioned {
-                w.floatValue = it.size.width.coerceAtLeast(1).toFloat()
-                h.floatValue = it.size.height.coerceAtLeast(1).toFloat()
-            }
-            .pointerInput(maxDeg) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    tiltPressed.value = true
-                    rx.floatValue = (0.5f - down.position.y / h.floatValue) * 2f * maxDeg
-                    ry.floatValue = (down.position.x / w.floatValue - 0.5f) * 2f * maxDeg
-                    val pointerId = down.id
-                    while (true) {
-                        val ev = awaitPointerEvent()
-                        val ch = ev.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!ch.pressed) break
-                        rx.floatValue = (0.5f - ch.position.y / h.floatValue) * 2f * maxDeg
-                        ry.floatValue = (ch.position.x / w.floatValue - 0.5f) * 2f * maxDeg
-                    }
-                    tiltPressed.value = false
-                    rx.floatValue = 0f
-                    ry.floatValue = 0f
-                }
-            }
-        val needsLayer by remember {
-            derivedStateOf {
-                anim.value < 1f ||
-                    rx.floatValue != 0f ||
-                    ry.floatValue != 0f ||
-                    tiltPressed.value ||
-                    tiltScaleState.value != 1f ||
-                    (pressScale?.value ?: 1f) != 1f
-            }
-        }
-        // The tilt + press-scale + rise animation share this single graphicsLayer while transforming.
-        // Once idle the layer is removed so scrolling/compositing doesn't pay for dozens of idle card layers.
-        if (!needsLayer) return tiltModifier
-        return tiltModifier.graphicsLayer {
-            val v = anim.value
-            alpha = v
-            translationY = (1f - v) * 18.dp.toPx()
-            val sc = (pressScale?.value ?: 1f) * tiltScaleState.value
-            scaleX = sc
-            scaleY = sc
-            rotationX = rx.floatValue
-            rotationY = ry.floatValue
-            cameraDistance = 16f * density
         }
     }
 
@@ -269,7 +208,7 @@ fun GsCard(
     var base: Modifier = modifier
         .fillMaxWidth()
         .padding(bottom = 14.dp)
-        .then(riseModifier(staggerIndex, pressScale = scaleState, tilt = true, maxDeg = 5f))
+        .then(riseModifier(staggerIndex, pressScale = scaleState))
         .shadow(
             elevation = if (c.isDark) 4.dp else 8.dp,
             shape = shape,
@@ -1113,5 +1052,45 @@ fun parseHexColor(hex: String): Color {
         }
     } catch (e: Exception) {
         Color(0xFFF97316)
+    }
+}
+
+
+@Composable
+fun FluidMorphNoteButtonV2(
+    expanded: Boolean,
+    onBounds: (androidx.compose.ui.geometry.Rect) -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val c = gsColors
+    val simpleAnim = LocalAnimMode.current == AnimMode.Simple
+    val shapeProgress = remember { Animatable(if (expanded) 1f else 0f) }
+    LaunchedEffect(expanded) {
+        if (simpleAnim) shapeProgress.snapTo(if (expanded) 1f else 0f)
+        else shapeProgress.animateTo(
+            if (expanded) 1f else 0f,
+            spring(dampingRatio = 0.62f, stiffness = 520f, visibilityThreshold = 0.001f),
+        )
+    }
+    val p = shapeProgress.value
+    val corner = (28f + (18f - 28f) * p).coerceAtLeast(18f)
+    Box(
+        modifier = modifier
+            .onGloballyPositioned { coords ->
+                onBounds(coords.boundsInWindow())
+            }
+            .clip(RoundedCornerShape(corner.dp))
+            .background(c.accentSoft)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        content()
     }
 }

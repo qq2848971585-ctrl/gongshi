@@ -1,6 +1,8 @@
 package cn.hgz.gongshi.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -15,6 +17,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +60,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -91,11 +96,17 @@ fun sheetKey(s: Sheet): String = when (s) {
     Sheet.Privacy -> "privacy"
     Sheet.Permissions -> "permissions"
     Sheet.Filing -> "filing"
+    is Sheet.MonthDetail -> "month-${s.month}"
 }
 
 @Composable
 fun SheetHost(vm: AppViewModel) {
     val current = vm.sheet
+    if (current is Sheet.MonthDetail) {
+        androidx.activity.compose.BackHandler { vm.closeSheet() }
+        MonthDetailSheet(vm, current.month)
+        return
+    }
     var held by remember { mutableStateOf<Sheet?>(null) }
     LaunchedEffect(current) {
         if (current != null) held = current
@@ -141,16 +152,78 @@ fun SheetHost(vm: AppViewModel) {
     } else {
         slideOutVertically(tween(260)) + fadeOut(tween(200))
     }
-    AnimatedVisibility(
-        visible = visible,
-        enter = sheetEnter,
-        exit = sheetExit,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            if (display != null) {
-                key(sheetKey(display)) {
-                    SheetCard(vm, display)
+    val morphNote = display is Sheet.DayEdit && vm.noteMorphRect != null && !simpleAnim
+    if (morphNote) {
+        // Fluid morph: capsule bounds -> full-width bottom panel with high-damping spring on size/radius/position.
+        val p = remember { Animatable(if (visible) 0f else 1f) }
+        LaunchedEffect(visible) {
+            p.animateTo(
+                if (visible) 1f else 0f,
+                spring(dampingRatio = 0.78f, stiffness = 360f, visibilityThreshold = 0.001f),
+            )
+            if (!visible && vm.sheet == null) vm.noteMorphRect = null
+        }
+        val progress = p.value.coerceIn(0f, 1f)
+        val density = LocalDensity.current
+        val maxH = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
+        val src = vm.noteMorphRect!!
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val fullW = with(density) { maxWidth.toPx() }
+            val fullH = with(density) { maxH.toPx() }.coerceAtMost(constraints.maxHeight * 0.92f)
+            val curX = src.left + (0f - src.left) * progress
+            val curY = src.top + ((constraints.maxHeight - fullH) - src.top) * progress
+            val curW = src.width + (fullW - src.width) * progress
+            val curH = src.height + (fullH - src.height) * progress
+            val curRadius = (src.height * 0.5f) + (with(density) { 24.dp.toPx() } - src.height * 0.5f) * progress
+            val curWDp = with(density) { curW.toDp() }
+            val curHDp = with(density) { curH.toDp() }
+            val curRDp = with(density) { curRadius.toDp() }
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
+                        .size(curWDp, curHDp)
+                        .shadow(16.dp, RoundedCornerShape(curRDp), clip = false)
+                        .clip(RoundedCornerShape(curRDp))
+                        .background(c.surface)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        )
+            ) {
+                if (progress > 0.55f) {
+                    val contentAlpha by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = ((progress - 0.55f) / 0.45f).coerceIn(0f, 1f),
+                        label = "morphContentAlpha",
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = contentAlpha }
+                            .verticalScroll(rememberScrollState())
+                            .imePadding()
+                            .navigationBarsPadding()
+                            .padding(start = 18.dp, end = 18.dp, top = 28.dp, bottom = 20.dp),
+                    ) {
+                        key(sheetKey(display)) { SheetContent(vm, display) }
+                    }
+                }
+            }
+            }
+        }
+    } else {
+        AnimatedVisibility(
+            visible = visible,
+            enter = sheetEnter,
+            exit = sheetExit,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                if (display != null) {
+                    key(sheetKey(display)) {
+                        SheetCard(vm, display)
+                    }
                 }
             }
         }
@@ -261,6 +334,7 @@ private fun SheetContent(vm: AppViewModel, sheet: Sheet) {
         Sheet.Privacy -> PrivacySheet(vm)
         Sheet.Permissions -> PermissionsSheet(vm)
         Sheet.Filing -> FilingSheet(vm)
+        is Sheet.MonthDetail -> MonthDetailSheet(vm, sheet.month)
     }
 }
 

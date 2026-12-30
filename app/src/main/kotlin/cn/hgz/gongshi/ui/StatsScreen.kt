@@ -92,7 +92,7 @@ fun StatsScreen(vm: AppViewModel) {
                 // 2. 月度工时柱状
                 GsCard(staggerIndex = 2) {
                     CardHeader("月度工时") {
-                        GsText("单位：小时", size = 12.5.sp, color = c.fgDim)
+                        LinkText("本月明细 ›", onClick = { vm.sheet = cn.hgz.gongshi.Sheet.MonthDetail(curM.coerceIn(1, 12)) })
                     }
                     MonthlyBars(
                         ye = ys,
