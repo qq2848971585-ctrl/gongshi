@@ -334,7 +334,7 @@ private fun MainScaffold(vm: AppViewModel, dark: Boolean) {
                     pagePositionProvider = {
                         pagerState.currentPage + pagerState.currentPageOffsetFraction
                     },
-                    freezeGlassProvider = { simpleAnim || pagerState.isScrollInProgress },
+                    freezeGlassProvider = { simpleAnim },
                 ) {
                     for (i in 0..4) {
                         LiquidBottomTab(onClick = {
