@@ -1,5 +1,11 @@
 # 版本变更记录
 
+## 7.0（versionCode 63）
+
+- 新增跨年账本、按年发薪统计与时薪衔接，修复报销汇总及 Excel 缓存。
+- 新增可选文件夹同步、定期备份、PDF 导出和长按分享 Excel 至微信。
+- 优化首页圆环、日历、动画和桌面小部件的记录同步。
+
 ## 6.0（versionCode 62）
 
 - **100% Kotlin + Jetpack Compose + Room 原生重写**：移除 WebView、`assets/index.html` 与本机回环 HTTP 服务；不再申请 `INTERNET` 权限与存储权限

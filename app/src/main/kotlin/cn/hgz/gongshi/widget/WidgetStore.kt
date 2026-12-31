@@ -22,6 +22,7 @@ object WidgetStore {
     private fun sp(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
+    @Synchronized
     fun putSnapshot(context: Context, json: String) {
         if (json.isEmpty()) return
         sp(context).edit()
@@ -45,9 +46,9 @@ object WidgetStore {
      * Keeps yesterday's hours in month/year aggregates, zeros today's hours, updates lastRec for the
      * reminder, and resets month/year blocks on month or year boundaries.
      */
-    fun ensureToday(context: Context): JSONObject? {
+    @Synchronized
+    fun ensureToday(context: Context, today: LocalDate = LocalDate.now()): JSONObject? {
         val snap = snapshot(context) ?: return null
-        val today = LocalDate.now()
         val todayStr = today.toString()
         val oldDateStr = snap.optString("today", "")
         if (oldDateStr == todayStr) return snap
@@ -57,7 +58,9 @@ object WidgetStore {
             val lastRec = snap.optString("lastRec", "")
             if (oldDateStr > lastRec) snap.put("lastRec", oldDateStr)
         }
-        snap.put("todayH", 0.0)
+        val upcoming = snap.optJSONObject("upcoming")
+        val booked = upcoming?.optDouble(todayStr, 0.0) ?: 0.0
+        snap.put("todayH", booked)
         snap.put("today", todayStr)
 
         // Roll last7 window forward using the old sequence indexed from oldDate.
@@ -68,7 +71,7 @@ object WidgetStore {
                 val d = today.minusDays(i.toLong())
                 val offset = java.time.temporal.ChronoUnit.DAYS.between(oldDate, d).toInt()
                 val oldIdx = 6 + offset
-                val h = if (d == today) 0.0 else if (oldIdx in 0 until oldLast7.length()) {
+                val h = if (d > oldDate) upcoming?.optDouble(d.toString(), 0.0) ?: 0.0 else if (oldIdx in 0 until oldLast7.length()) {
                     oldLast7.optJSONObject(oldIdx)?.optDouble("h", 0.0) ?: 0.0
                 } else 0.0
                 newLast7.put(JSONObject().put("d", d.dayOfMonth.toString()).put("h", h))
@@ -92,6 +95,28 @@ object WidgetStore {
             if (today.monthValue - 1 in 0 until months.length()) months.put(today.monthValue - 1, 0.0)
             snap.put("months", months)
         }
+        if (upcoming != null) {
+            val monthChanged = oldYear != today.year || oldMonth != today.monthValue
+            val monthly = DoubleArray(12)
+            var count = 0
+            var inMonth = 0
+            for (key in upcoming.keys()) {
+                val date = LocalDate.parse(key)
+                if (date <= today && key > snap.optString("lastRec")) snap.put("lastRec", key)
+                if (date.year != today.year) continue
+                monthly[date.monthValue - 1] += upcoming.getDouble(key)
+                count++
+                if (date.monthValue == today.monthValue) inMonth++
+            }
+            if (oldYear != today.year) {
+                snap.put("months", JSONArray(monthly.toList()))
+                snap.getJSONObject("yearAgg").put("h", monthly.sum()).put("days", count)
+            }
+            if (monthChanged) {
+                snap.getJSONObject("month").put("h", monthly[today.monthValue - 1]).put("days", inMonth)
+                snap.getJSONArray("months").put(today.monthValue - 1, monthly[today.monthValue - 1])
+            }
+        }
         snap.put("ts", System.currentTimeMillis().toDouble())
         putSnapshot(context, snap.toString())
         return snap
@@ -99,6 +124,7 @@ object WidgetStore {
 
     fun snapshotForToday(context: Context): JSONObject? = ensureToday(context)
 
+    @Synchronized
     fun addPending(context: Context, op: String, date: String, h: Double) {
         val arr = try {
             JSONArray(sp(context).getString(K_PEND, "[]") ?: "[]")
@@ -106,7 +132,7 @@ object WidgetStore {
             JSONArray()
         }
         val o = JSONObject()
-        o.put("id", "q_${System.currentTimeMillis()}_${arr.length()}")
+        o.put("id", java.util.UUID.randomUUID().toString())
         o.put("op", op)
         o.put("date", date)
         o.put("h", h)
@@ -115,10 +141,33 @@ object WidgetStore {
         sp(context).edit().putString(K_PEND, arr.toString()).apply()
     }
 
+    @Synchronized
+    fun publish(context: Context, json: String, included: Set<String>) {
+        val queue = pending(context)
+        if ((0 until queue.length()).any { queue.optJSONObject(it)?.optString("id") !in included }) return
+        putSnapshot(context, json)
+    }
+
     fun pendingCount(context: Context): Int {
         return try {
             JSONArray(sp(context).getString(K_PEND, "[]") ?: "[]").length()
         } catch (_: Exception) { 0 }
+    }
+
+    @Synchronized
+    fun pending(context: Context): JSONArray = runCatching {
+        JSONArray(sp(context).getString(K_PEND, "[]"))
+    }.getOrDefault(JSONArray())
+
+    @Synchronized
+    fun acknowledge(context: Context, ids: Set<String>) {
+        val queue = pending(context)
+        val remaining = JSONArray()
+        for (i in 0 until queue.length()) {
+            val item = queue.optJSONObject(i) ?: continue
+            if (item.optString("id") !in ids) remaining.put(item)
+        }
+        sp(context).edit().putString(K_PEND, remaining.toString()).commit()
     }
 
     fun takePending(context: Context): String {
@@ -131,17 +180,26 @@ object WidgetStore {
     private fun round1(v: Double): Double = (v * 10.0).roundToLong() / 10.0
 
     /** Optimistically update the stored snapshot so quick widget taps feel instant. */
+    @Synchronized
     fun optimistic(context: Context, op: String, date: String, h: Double) {
         val snap = ensureToday(context) ?: return
         if (date != snap.optString("today", "")) return
         val todayH = snap.optDouble("todayH", 0.0)
         val isSet = op == "set"
-        val delta = if (isSet) h - todayH else h
-        val newToday = round1(max(0.0, min(24.0, if (isSet) h else todayH + h)))
+        if (!h.isFinite()) return
+        val newToday = Engine.sanitize(if (isSet) h else todayH + h)
+        val delta = newToday - todayH
+        val attendance = newToday.compareTo(0.0) - todayH.compareTo(0.0)
+        snap.optJSONArray("last7")?.optJSONObject(6)?.put("h", newToday)
+        if (snap.optJSONObject("upcoming")?.has(date) == true) {
+            if (newToday > 0) snap.getJSONObject("upcoming").put(date, newToday)
+            else snap.getJSONObject("upcoming").remove(date)
+        }
         snap.put("todayH", newToday)
 
         val month = snap.optJSONObject("month") ?: JSONObject()
-        month.put("h", round1(month.optDouble("h", 0.0) + delta))
+        month.put("days", max(0, month.optInt("days") + attendance))
+        month.put("h", max(0.0, round1(month.optDouble("h", 0.0) + delta)))
         snap.put("month", month)
 
         val months = snap.optJSONArray("months") ?: JSONArray()
@@ -153,7 +211,8 @@ object WidgetStore {
         }
 
         val yearAgg = snap.optJSONObject("yearAgg") ?: JSONObject()
-        yearAgg.put("h", round1(yearAgg.optDouble("h", 0.0) + delta))
+        yearAgg.put("days", max(0, yearAgg.optInt("days") + attendance))
+        yearAgg.put("h", max(0.0, round1(yearAgg.optDouble("h", 0.0) + delta)))
         snap.put("yearAgg", yearAgg)
 
         snap.put("ts", System.currentTimeMillis().toDouble())
@@ -193,9 +252,13 @@ object WidgetStore {
             last7.put(o)
         }
 
+        val upcoming = JSONObject()
         var lastRec = ""
         for ((k, rec) in view.days) {
-            if (k > lastRec && Engine.hoursOf(view, k) > 0.0) lastRec = k
+            val hours = Engine.hoursOf(view, k)
+            if (hours <= 0.0) continue
+            if (k <= t && k > lastRec) lastRec = k
+            if (k > t && runCatching { LocalDate.parse(k) }.isSuccess) upcoming.put(k, hours)
         }
         val remind = state.meta.remind
         val remindObj = JSONObject()
@@ -228,6 +291,7 @@ object WidgetStore {
         root.put("yearAgg", yearAgg)
         root.put("months", months)
         root.put("last7", last7)
+        root.put("upcoming", upcoming)
         root.put("lastRec", lastRec)
         root.put("remind", remindObj)
         root.put("dark", dark)

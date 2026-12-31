@@ -280,13 +280,7 @@ object TemplateXlsx {
         if (s2 != null) files["xl/worksheets/sheet2.xml"] = bytes(patchMonthly(s2, summary))
         if (s3 != null) {
             files["xl/worksheets/sheet3.xml"] = bytes(
-                patchTags(
-                    patchNotes(
-                        patchDaily(s3, map, summary),
-                        mObj(map, "notes"), yearInt, sst
-                    ),
-                    mObj(map, "costs"), mArr(map, "tagNames"), yearInt, sst
-                )
+                patchDaily(s3, map, summary, sst)
             )
         }
 
@@ -474,15 +468,31 @@ object TemplateXlsx {
         return out
     }
 
-    private fun patchDaily(str0: String, map: JsonValue.Obj, s: Summary): String {
-        var out = setCachedText(str0, "B1", "每日备注　${s.year}年")
+    private fun patchDaily(str0: String, map: JsonValue.Obj, s: Summary, sst: Sst): String {
+        val notes = mObj(map, "notes").fields.mapNotNull { (key, value) ->
+            val note = strOf(value)
+            if (key.startsWith("${s.year}-") && note.isNotEmpty()) key to sst.add(note) else null
+        }.toMap()
+        val tags = mArr(map, "tagNames").map { strOf(it) }
+        val costs = mObj(map, "costs")
+        val out = setCachedText(str0, "B1", "每日备注　${s.year}年")
         val days = mObj(map, "days")
         val weekNames = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
         val first = try { java.time.LocalDate.of(s.year, 1, 1) } catch (e: Exception) { return out }
-        for (idx in 0 until 365) {
-            val date = first.plusDays(idx.toLong())
-            if (date.year != s.year) break
-            val row = idx + 5
+        // Patch each small row in isolation instead of copying the whole worksheet per cell.
+        return Regex("""<row r="(\d+)"[^>]*?(?:/>|>.*?</row>)""", RegexOption.DOT_MATCHES_ALL).replace(out) { match ->
+            val row = match.groupValues[1].toInt()
+            if (row == 4) {
+                var header = match.value
+                for (i in TAGCOLS.indices) {
+                    val label = tags.getOrNull(i).orEmpty()
+                    header = upsertString(header, TAGCOLS[i] + "4", "$label(元)", "48", sst)
+                }
+                return@replace header
+            }
+            if (row !in 5..369) return@replace match.value
+            var out = match.value
+            val date = first.plusDays(row - 5L)
             val k = date.toString()
             out = setCachedNumber(out, "B$row", serial(k))
             out = setCachedText(out, "C$row", weekNames[date.dayOfWeek.value - 1])
@@ -505,8 +515,14 @@ object TemplateXlsx {
             val paid = s.payoutByDate[k] ?: 0.0
             if (paid != 0.0) out = setCachedNumber(out, "G$row", paid)
             else out = setCachedText(out, "G$row", "")
+            notes[k]?.let { out = setShared(out, "H$row", it, "55") }
+            val items = costs.fields[k] as? JsonValue.Obj
+            if (items != null) for (i in TAGCOLS.indices) {
+                val amount = mNum(items, tags.getOrNull(i).orEmpty(), 0.0)
+                if (amount > 0) out = upsertNumber(out, TAGCOLS[i] + row, amount, "58")
+            }
+            out
         }
-        return out
     }
 
     private fun patchPayroll(str0: String, map: JsonValue.Obj, s: Summary): String {
@@ -540,28 +556,6 @@ object TemplateXlsx {
             "已发合计：${money2(total)}        发薪 ${list.size} 次        最近：$lastText        待发：$pendingText"
         )
         return str
-    }
-
-    private fun patchNotes(str0: String, map: JsonValue.Obj, year: Int, sst: Sst): String {
-        if (map.fields.isEmpty()) return str0
-        var str = str0
-        for ((key, value) in map.fields) {
-            val note = strOf(value)
-            if (key.length != 10 || note.isEmpty()) continue
-            val y = key.substring(0, 4).toIntOrNull() ?: continue
-            if (y != year) continue
-            val mo = key.substring(5, 7).toIntOrNull() ?: continue
-            val d = key.substring(8, 10).toIntOrNull() ?: continue
-            val row = dayOfYear(year, mo, d) + 4
-            str = setShared(str, "H$row", sst.add(note), "55")
-        }
-        return str
-    }
-
-    private fun dayOfYear(y: Int, m: Int, d: Int): Int = try {
-        java.time.LocalDate.of(y, m, d).dayOfYear
-    } catch (e: Exception) {
-        0
     }
 
     private fun buildDeductionSheet(list: List<JsonValue>, sst: Sst): String {
@@ -677,28 +671,6 @@ object TemplateXlsx {
             "</Relationships>",
             "<Relationship Id=\"rIdDed\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet6.xml\"/></Relationships>"
         )
-    }
-
-    private fun patchTags(str0: String, map: JsonValue.Obj, list: List<JsonValue>, year: Int, sst: Sst): String {
-        var str = str0
-        for (i in TAGCOLS.indices) {
-            val label = if (i < list.size) strOf(list[i]) else ""
-            str = upsertString(str, TAGCOLS[i] + "4", "$label(元)", "48", sst)
-        }
-        for ((key, value) in map.fields) {
-            if (key.length != 10) continue
-            val y = key.substring(0, 4).toIntOrNull() ?: continue
-            if (y != year) continue
-            val mo = key.substring(5, 7).toIntOrNull() ?: continue
-            val d = key.substring(8, 10).toIntOrNull() ?: continue
-            val row = dayOfYear(year, mo, d) + 4
-            val obj = objOf(value)
-            for (i in TAGCOLS.indices) {
-                val name = if (i < list.size) strOf(list[i]) else ""
-                str = upsertNumber(str, TAGCOLS[i] + row, mNum(obj, name, 0.0), "58")
-            }
-        }
-        return str
     }
 
     private fun buildTagSheet(map: JsonValue.Obj, tagNames: List<JsonValue>, year: Int, sst: Sst): String {

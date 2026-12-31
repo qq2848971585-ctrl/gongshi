@@ -193,4 +193,45 @@ class ExprWidgetStoreTest {
         }
     }
 
+
+    @Test fun repeatedQuickTapsCountOneDayAndClampHours() {
+        val today = LocalDate.now()
+        val json = WidgetStore.buildSnapshotJson(cn.hgz.gongshi.engine.defaultState(), "amber", false, today)
+        WidgetStore.putSnapshot(ctx, json)
+        for (h in listOf(8.0, 11.0, 11.0)) WidgetStore.optimistic(ctx, "set", today.toString(), h)
+        WidgetStore.optimistic(ctx, "add", today.toString(), 20.0)
+        val snap = WidgetStore.snapshot(ctx)!!
+        for (key in listOf("month", "yearAgg")) {
+            assertEquals(1, snap.getJSONObject(key).getInt("days"))
+            assertEquals(24.0, snap.getJSONObject(key).getDouble("h"), 0.0)
+        }
+        assertEquals(24.0, snap.getJSONArray("last7").getJSONObject(6).getDouble("h"), 0.0)
+        WidgetStore.optimistic(ctx, "set", today.toString(), 0.0)
+        assertEquals(0, WidgetStore.snapshot(ctx)!!.getJSONObject("yearAgg").getInt("days"))
+        assertFalse(Expr.valid(0.01))
+    }
+
+    @Test fun rolloverUsesPreRecordedHoursWithoutPrematureReminders() {
+        val state = cn.hgz.gongshi.engine.defaultState(2026)
+        val days = state.activeJob()!!.days
+        days["2026-12-31"] = cn.hgz.gongshi.engine.DayRecord(9.0)
+        days["2027-01-01"] = cn.hgz.gongshi.engine.DayRecord(8.5)
+        val json = WidgetStore.buildSnapshotJson(state, "amber", false, LocalDate.of(2026,12,31))
+        assertEquals("2026-12-31", JSONObject(json).getString("lastRec"))
+        WidgetStore.putSnapshot(ctx, json)
+        val next = WidgetStore.ensureToday(ctx, LocalDate.of(2027,1,1))!!
+        assertEquals(8.5, next.getDouble("todayH"), 0.0)
+        assertEquals(1, next.getJSONObject("month").getInt("days"))
+        assertEquals(8.5, next.getJSONObject("yearAgg").getDouble("h"), 0.0)
+    }
+
+    @Test fun newerTapSurvivesEarlierSaveAndStaleRefresh() {
+        WidgetStore.addPending(ctx, "set", "2027-01-01", 8.0)
+        val id = WidgetStore.pending(ctx).getJSONObject(0).getString("id")
+        WidgetStore.addPending(ctx, "set", "2027-01-01", 11.0)
+        WidgetStore.acknowledge(ctx, setOf(id))
+        WidgetStore.publish(ctx, "{}", setOf(id))
+        assertEquals(null, WidgetStore.raw(ctx))
+        assertEquals(11.0, WidgetStore.pending(ctx).getJSONObject(0).getDouble("h"), 0.0)
+    }
 }

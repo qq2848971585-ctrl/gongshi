@@ -61,13 +61,13 @@ fun MigrationWizard(vm: AppViewModel) {
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
             GsText(
-                "6.0 数据迁移",
+                "7.0 数据迁移",
                 size = 22.sp,
                 color = c.fg,
                 weight = FontWeight(680),
             )
             GsText(
-                "检测到旧版（5.25）的数据。6.0 不会自动读取旧版 WebView 中的数据，请按下面方式迁移：",
+                "检测到旧版（5.25）的数据。7.0 不会自动读取旧版 WebView 中的数据，请按下面方式迁移：",
                 modifier = Modifier.padding(top = 10.dp),
                 size = 13.5.sp,
                 color = c.fgDim,
@@ -85,7 +85,7 @@ fun MigrationWizard(vm: AppViewModel) {
                 GsText("如何回到 5.25 导出：", size = 13.sp, color = c.fg, weight = FontWeight.SemiBold)
                 GsText("1. 先不要卸载 5.25，打开旧版「工时」；", size = 12.5.sp, color = c.fgDim, lineHeight = 19.sp)
                 GsText("2. 进入「我的 → 数据与备份 → 导出 JSON」保存备份文件；", size = 12.5.sp, color = c.fgDim, lineHeight = 19.sp)
-                GsText("3. 回到 6.0，点击下方按钮选择该 JSON 文件导入。", size = 12.5.sp, color = c.fgDim, lineHeight = 19.sp)
+                GsText("3. 回到 7.0，点击下方按钮选择该 JSON 文件导入。", size = 12.5.sp, color = c.fgDim, lineHeight = 19.sp)
             }
             GsText(
                 "导入成功后将同时迁移主题色、深浅模式和断记提醒设置；旧版 WebView 数据会先标记为待删除，并在下一次冷启动时清理。",
@@ -107,7 +107,7 @@ fun MigrationWizard(vm: AppViewModel) {
                 style = BtnStyle.Line,
             )
             GsText(
-                "「以空数据开始」将放弃迁移旧记录，且旧版 WebView 中的记录无法被 6.0 读取。",
+                "「以空数据开始」将放弃迁移旧记录，且旧版 WebView 中的记录无法被 7.0 读取。",
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 size = 11.sp,
                 color = c.fgFaint,
@@ -128,7 +128,7 @@ fun MigrationWizard(vm: AppViewModel) {
             ) {
                 GsText("以空数据开始？", size = 17.sp, color = c.fg, weight = FontWeight(660))
                 GsText(
-                    "旧版 5.25 的工时记录不会被迁移，之后无法在 6.0 中恢复；建议先返回并导入 5.25 导出的 JSON。",
+                    "旧版 5.25 的工时记录不会被迁移，之后无法在 7.0 中恢复；建议先返回并导入 5.25 导出的 JSON。",
                     modifier = Modifier.padding(top = 8.dp, bottom = 18.dp),
                     size = 13.5.sp,
                     color = c.fgDim,

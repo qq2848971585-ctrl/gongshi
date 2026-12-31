@@ -92,13 +92,13 @@ class QuickInputActivity : Activity(), View.OnClickListener {
         var value = 0.0
         try {
             value = Expr.eval(input)
-            valid = value > 0.0 && value <= 24.0
+            valid = Expr.valid(value)
         } catch (_: Exception) {}
         val hasOp = input.indexOf('+') > 0 || input.indexOf('-') > 0
         expr.text = when {
             hasOp && valid -> "= ${Expr.trim(value)} h"
             valid -> ""
-            else -> "输入 0–24 之间的小时数"
+            else -> "输入 0.1–24 之间的小时数"
         }
         expr.setTextColor(if (valid) 0xFF6E6862.toInt() else 0xFFEF4444.toInt())
         save.text = if (valid) "保存 · ${Expr.trim(value)} h" else "保存"
@@ -108,7 +108,7 @@ class QuickInputActivity : Activity(), View.OnClickListener {
 
     private fun commit() {
         val value = try { Expr.eval(input) } catch (_: Exception) { return }
-        if (!(value > 0.0 && value <= 24.0)) return
+        if (!(Expr.valid(value))) return
         val v = (value * 10.0).roundToLong() / 10.0
         val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         WidgetStore.addPending(this, "set", date, v)

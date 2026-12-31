@@ -343,7 +343,7 @@ private fun PermissionsSheet(vm: AppViewModel) {
         PermissionRow("开机启动", "重启后恢复本地断记提醒调度与小部件刷新", "否")
         PermissionRow("振动", "按键、提醒等操作反馈", "否")
         PermissionRow("文件导出 / 导入", "通过 Android 系统文件选择器（SAF）由您主动选择文件，不申请存储权限", "否")
-        PermissionRow("网络", "6.0 不申请 INTERNET 权限，不含 WebView、本机回环服务或联网 SDK", "不申请")
+        PermissionRow("网络", "7.0 不申请 INTERNET 权限，不含 WebView、本机回环服务或联网 SDK", "不申请")
     }
     GsText(
         "以上权限均不会用于收集、上传与功能无关的个人信息。您可以在系统设置中随时管理权限；拒绝通知等权限后，仍可正常使用记账、日历、统计、导出等基础功能。",

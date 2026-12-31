@@ -333,6 +333,7 @@ fun MeScreen(vm: AppViewModel) {
                             "导出 Excel（原表格格式）",
                             onClick = { export("xlsx", xlsxFileName()) { xlsxLauncher.launch(it) } },
                         )
+                        WeChatShareButton(vm, xlsxFileName())
                         Row2 {
                             GsButton(
                                 "导出 JSON",

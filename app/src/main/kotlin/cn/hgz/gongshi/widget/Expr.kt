@@ -41,5 +41,5 @@ object Expr {
     }
 
     @JvmStatic
-    fun valid(v: Double): Boolean = v > 0.0 && v <= 24.0
+    fun valid(v: Double): Boolean = v >= 0.05 && v <= 24.0
 }

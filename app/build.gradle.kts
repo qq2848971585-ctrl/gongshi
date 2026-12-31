@@ -16,8 +16,8 @@ android {
         applicationId = "cn.hgz.gongshi"
         minSdk = 24
         targetSdk = 35
-        versionCode = 62
-        versionName = "6.0"
+        versionCode = 63
+        versionName = "7.0"
     }
     buildFeatures {
         compose = true

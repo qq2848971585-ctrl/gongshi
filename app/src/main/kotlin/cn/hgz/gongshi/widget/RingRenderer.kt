@@ -82,13 +82,14 @@ object RingRenderer {
             textSize = 0.185f * fSize
         }
         val center = fSize / 2f
-        val main = if (total > yearH) Expr.trim(yearH) else "—"
+        val main = if (yearH > 0.0) Expr.trim(yearH) else "—"
+        if (textPaint.measureText(main) > fSize * 0.72f) textPaint.textSize *= fSize * 0.72f / textPaint.measureText(main)
         canvas.drawText(main, center, center + textPaint.textSize * 0.1f, textPaint)
 
         textPaint.typeface = Typeface.DEFAULT
         textPaint.color = dim
         textPaint.textSize = 0.093f * fSize
-        val sub = if (total > yearH) "小时 · ${Math.round(yearDays)} 天" else "开始记录"
+        val sub = if (yearH > 0.0) "小时 · ${Math.round(yearDays)} 天" else "开始记录"
         canvas.drawText(sub, center, center + 0.2f * fSize, textPaint)
         return bmp
     }

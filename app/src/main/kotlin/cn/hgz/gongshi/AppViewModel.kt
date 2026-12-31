@@ -330,7 +330,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun snapshotOf(st: WorkState): WorkState = st.deepCopy()
 
+    private val appliedWidgetIds = mutableSetOf<String>()
+
     private fun commit() {
+        val applied = appliedWidgetIds.toSet()
         val w = work
         w.meta.updatedAt = Instant.now().toString()
         val prev = lastCommittedState
@@ -347,7 +350,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (prev != null && prevHasData) {
                         runCatching { backupFile.writeText(Backup.export(prev)) }
                     }
-                    runCatching { repository.saveState(frozen) }.onSuccess { scope.launch { syncFolder() } }.onFailure { scope.launch { showToast("本机保存失败，请立即导出 JSON") } }
+                    runCatching { repository.saveState(frozen) }.onSuccess {
+                        if (applied.isNotEmpty()) WidgetStore.acknowledge(appCtx, applied)
+                        scope.launch { appliedWidgetIds.removeAll(applied); syncFolder() }
+                    }.onFailure { scope.launch { showToast("本机保存失败，请立即导出 JSON") } }
                 }
             }
         }
@@ -1065,6 +1071,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun syncWidgetSnapshot(state: WorkState) {
         if (!loaded && lastCommittedState == null) return
+        val included = appliedWidgetIds.toSet()
         val accentNow = accent
         val darkNow = systemDarkForWidget()
         // Coalesce bursts of commits into the latest snapshot, without blocking UI frames on JSON/binder work.
@@ -1074,7 +1081,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) {
                     try {
                         val json = WidgetStore.buildSnapshotJson(state, accentNow, darkNow)
-                        WidgetStore.putSnapshot(appCtx, json)
+                        WidgetStore.publish(appCtx, json, included)
                         WidgetProvider.refreshAll(appCtx)
                     } catch (_: Throwable) {}
                 }
@@ -1084,10 +1091,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun applyPendingWidgetAdds(): Int {
         if (!loaded) return 0
-        val raw = WidgetStore.takePending(appCtx)
-        if (raw.isBlank() || raw == "[]") return 0
-        val arr = try { JSONArray(raw) } catch (_: Exception) { return 0 }
-        if (arr.length() == 0) return 0
+        val arr = WidgetStore.pending(appCtx)
+        if ((0 until arr.length()).none { arr.optJSONObject(it)?.optString("id") !in appliedWidgetIds }) return 0
         val w = work
         if (w.isAllJobs()) {
             val j = Engine.jobs(w).firstOrNull() ?: return 0
@@ -1102,6 +1107,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (!dateRe.matches(date)) continue
             val op = q.optString("op", "add")
             val h = q.optDouble("h", 0.0)
+            if (!h.isFinite() || !appliedWidgetIds.add(q.optString("id"))) continue
             val cur = job.days[date]
             val curH = cur?.hours ?: 0.0
             val v = Engine.sanitize(if (op == "set") h else curH + h)
@@ -1128,6 +1134,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!loaded) return
         if (privacyAccepted && !migrationRequired) {
             applyPendingWidgetAdds()
+            syncWidgetSnapshot()
             syncFolder()
             scope.launch(Dispatchers.IO) {
                 runCatching { WidgetProvider.refreshAll(appCtx) }

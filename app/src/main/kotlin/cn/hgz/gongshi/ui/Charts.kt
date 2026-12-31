@@ -128,6 +128,14 @@ fun AnimatedMoney(
     )
 }
 
+internal fun ringEnds(year: YearStats): FloatArray {
+    var cumulative = 0.0
+    return FloatArray(year.months.size) { i ->
+        cumulative += year.months[i].hours
+        if (year.hours > 0) (360.0 * (cumulative / year.hours)).toFloat() else 0f
+    }
+}
+
 /**
  * 12-month ring: each month is an arc whose length is proportional to its hours.
  * Center content is supplied by the caller (year total or monthly goal progress).
@@ -144,6 +152,7 @@ fun MonthRing(
 ) {
     val c = gsColors
     val progressState = rememberGrowAnim(ye.year to ye.hours, 750)
+    val ends = remember(ye) { ringEnds(ye) }
     Box(modifier = modifier.size(ringSize), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val progress = progressState.value
@@ -155,12 +164,10 @@ fun MonthRing(
             val total = ye.hours
             if (total > 0.0) {
                 val maxH = ye.months.maxOfOrNull { it.hours } ?: 0.0
-                val gapDeg = 3.114f
-                val usable = 360f - 12f * gapDeg
                 var acc = 0f
                 ye.months.forEachIndexed { i, ms ->
                     if (ms.hours > 0.0) {
-                        val sweep = (ms.hours / total * usable).toFloat() * progress
+                        val sweep = (ends[i] - acc) * progress
                         val isNow = inYear && (i + 1) == currentMonth
                         val alpha = (0.34f + 0.66f * (ms.hours / maxH).toFloat())
                         drawArc(
@@ -172,7 +179,7 @@ fun MonthRing(
                             size = arcSize,
                             style = Stroke(width = stroke, cap = StrokeCap.Butt),
                         )
-                        acc += (ms.hours / total * usable).toFloat() + gapDeg
+                        acc = ends[i]
                     }
                 }
             }

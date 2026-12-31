@@ -1,6 +1,6 @@
-# 构建与测试说明（6.0）
+# 构建与测试说明（7.0）
 
-6.0 是标准 Android Gradle 多模块工程（Kotlin + Jetpack Compose + Room），不再使用 apktool/WebView。
+7.0 是标准 Android Gradle 多模块工程（Kotlin + Jetpack Compose + Room），不再使用 apktool/WebView。
 
 ## 环境要求
 
@@ -19,7 +19,7 @@ gradle :engine:test :app:testDebugUnitTest :app:assembleDebug
 gradle :app:assembleRelease
 
 # Debug 输出：app/build/outputs/apk/debug/app-debug.apk
-#   package cn.hgz.gongshi.dev / versionName 6.0-dev / debug 签名
+#   package cn.hgz.gongshi.dev / versionName 7.0-dev / debug 签名
 ```
 
 测试覆盖：
@@ -37,7 +37,7 @@ export GONGSHI_KEY_ALIAS='***'
 export GONGSHI_KEY_PASSWORD='***'
 gradle :app:assembleRelease --offline
 # 输出：app/build/outputs/apk/release/app-release.apk
-# package cn.hgz.gongshi / versionCode 62 / versionName 6.0
+# package cn.hgz.gongshi / versionCode 63 / versionName 7.0
 ```
 
 未设置四项参数时，`release` 构建保持未签名，不会读取或写入任何密钥。
@@ -60,7 +60,7 @@ unzip -l app/build/outputs/apk/release/app-release.apk | grep assets/
 
 验收硬指标：
 - Release APK ≤ 5 MB；无 `INTERNET`、无存储权限；`allowBackup=false`、`usesCleartextTraffic=false`
-- `minSdk 24` / `targetSdk 35`；`versionCode 62` / `versionName 6.0`
+- `minSdk 24` / `targetSdk 35`；`versionCode 63` / `versionName 7.0`
 - 签名证书与 5.25 相同（可从 5.20–5.25 覆盖安装）
 - 无 WebView / `index.html`，assets 仅 `template.xlsx`
 
