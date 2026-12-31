@@ -1,5 +1,7 @@
 package cn.hgz.gongshi.ui
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -122,36 +125,6 @@ fun AnimatedMoney(
         letterSpacing = (-0.4).sp,
         num = true,
         maxLines = 1,
-    )
-}
-
-@Composable
-fun AnimatedNumber(
-    value: Double,
-    modifier: Modifier = Modifier,
-    size: androidx.compose.ui.unit.TextUnit = 21.sp,
-    color: Color = gsColors.fg,
-    weight: FontWeight = FontWeight.SemiBold,
-) {
-    val pageActive = LocalPageActive.current
-    val rise = LocalRiseTrigger.current
-    val ready = pageActive && rise == 2
-    val token: Any? = if (ready) value else null
-    val anim = remember(token) { Animatable(if (ready) 0f else value.toFloat()) }
-    LaunchedEffect(token) {
-        if (ready) {
-            anim.snapTo(0f)
-            anim.animateTo(value.toFloat(), tween(620, easing = FastOutSlowInEasing))
-        }
-    }
-    val shown = anim.value
-    GsText(
-        if (!ready || shown == anim.targetValue) value.toString() else shown.toString(),
-        modifier = modifier,
-        size = size,
-        color = color,
-        weight = weight,
-        num = true,
     )
 }
 
@@ -317,13 +290,39 @@ private fun CountUpHoursText(
     }
 }
 
+// 500 ms grid fade, 80 ms stagger, 620 ms growth. Stop on the last visible frame.
+internal fun chartDurationMs(count: Int) = 500 + (count - 1) * 80 + 620
+
+@Composable
+private fun chartTimeline(key: Any?, count: Int, simple: Boolean): Animatable<Float, AnimationVector1D> {
+    val duration = chartDurationMs(count)
+    val end = duration / 1000f
+    val play = key != null && !simple
+    val clock = remember(key, play, count) { Animatable(if (play) 0f else end) }
+    LaunchedEffect(clock) {
+        if (play) clock.animateTo(end, tween(duration, easing = LinearEasing))
+    }
+    return clock
+}
+
+@Composable
+private fun chartPaint(sp: Float, align: Paint.Align, bold: Boolean = false): Paint {
+    val density = LocalDensity.current
+    return remember(density, sp, align, bold) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = with(density) { sp.sp.toPx() }
+            textAlign = align
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+        }
+    }
+}
+
 @Composable
 fun MonthlyBars(
     ye: YearStats,
     currentMonth: Int,
     switchPct: Float?,
     modifier: Modifier = Modifier,
-    onMonthDetail: ((Int) -> Unit)? = null,
 ) {
     val c = gsColors
     val simpleAnim = LocalAnimMode.current == AnimMode.Simple
@@ -340,18 +339,10 @@ fun MonthlyBars(
         idx
     }
 
-    // Whole-chart timeline in seconds: 0.5s scale fade, then 12 bars every 80ms, each ~0.62s with spring overshoot.
-    val timeline = remember(playKey) { Animatable(if (playKey == null || simpleAnim) 10f else 0f) }
-    LaunchedEffect(playKey) {
-        if (playKey == null) return@LaunchedEffect
-        if (simpleAnim) {
-            timeline.snapTo(10f)
-        } else {
-            timeline.snapTo(0f)
-            timeline.animateTo(4f, tween(4000, easing = LinearEasing))
-        }
-    }
-
+    val timeline = chartTimeline(playKey, 12, simpleAnim)
+    val gridAlpha = remember(timeline) { derivedStateOf { (timeline.value * 2f).coerceIn(0f, 1f) } }
+    val paint = chartPaint(9f, Paint.Align.LEFT)
+    val labelPaint = chartPaint(9.5f, Paint.Align.CENTER, true)
     var selected by remember(playKey) { mutableStateOf<Int?>(null) }
     val pressAnim = remember(playKey) { Animatable(1f) }
     val pressScope = rememberCoroutineScope()
@@ -378,17 +369,12 @@ fun MonthlyBars(
         ) {
             // 1) Scales/grid lines fade in first (0..0.5s) — drawn behind the bars.
             Canvas(Modifier.fillMaxSize()) {
-                val t = timeline.value
-                val fadeIn = if (simpleAnim) 1f else (t / 0.5f).coerceIn(0f, 1f)
+                val fadeIn = gridAlpha.value
                 val scaleAlpha = fadeIn * 0.85f
                 val top = 30.dp.toPx()
                 val bottom = size.height - 1.dp.toPx()
                 val lineCol = c.line.copy(alpha = c.line.alpha * scaleAlpha)
                 val step = maxH / 3.0
-                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = 9.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.LEFT
-                }
                 for (i in 0..3) {
                     val v = step * i
                     val y = bottom - (bottom - top) * (v / maxH).toFloat()
@@ -418,11 +404,6 @@ fun MonthlyBars(
                 val count = ye.months.size
                 val gap = 5.dp.toPx()
                 val barW = if (count > 0) (size.width - gap * (count - 1)) / count else 0f
-                val labelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = 9.5.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.CENTER
-                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-                }
                 ye.months.forEachIndexed { i, s ->
                     val isPeak = i == peakM && s.hours > 0.0
                     val raw = (s.hours / maxH).toFloat()
@@ -433,7 +414,7 @@ fun MonthlyBars(
 
                     val delaySec = 0.5f + i * 0.08f
                     val dur = 0.62f
-                    val p = if (simpleAnim) 1f else ((t - delaySec) / dur).coerceIn(0f, 1f)
+                    val p = if (simpleAnim || t >= 2f) 1f else ((t - delaySec) / dur).coerceIn(0f, 1f)
                     val eased = if (simpleAnim) 1f else springEaseOvershoot6(p)
                     val grow = if (p <= 0f) 0f else eased.coerceAtLeast(0f)
                     val h = barH * grow
@@ -591,15 +572,12 @@ fun WeekdayBars(
     val maxV = (wd.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     val names = listOf("一", "二", "三", "四", "五", "六", "日")
 
-    // Whole-chart timeline in seconds: 0.5s scale fade, then 7 rows every 80ms, each ~0.62s with spring overshoot.
-    val timeline = remember(playKey) { Animatable(if (playKey == null || simpleAnim) 10f else 0f) }
-    LaunchedEffect(playKey) {
-        if (playKey == null) return@LaunchedEffect
-        if (simpleAnim) timeline.snapTo(10f) else {
-            timeline.snapTo(0f)
-            timeline.animateTo(3.6f, tween(3600, easing = LinearEasing))
-        }
-    }
+    val timeline = chartTimeline(playKey, 7, simpleAnim)
+    val gridAlpha = remember(timeline) { derivedStateOf { (timeline.value * 2f).coerceIn(0f, 1f) } }
+    val namePaint = chartPaint(12f, Paint.Align.LEFT)
+    val valPaint = chartPaint(12f, Paint.Align.RIGHT, true)
+    val baselineOffset = remember(namePaint) { (namePaint.ascent() + namePaint.descent()) * 0.5f }
+    val peakIdx = wd.indices.maxByOrNull { wd[it] } ?: -1
     var selected by remember(playKey) { mutableStateOf<Int?>(null) }
     val pressAnim = remember(playKey) { Animatable(1f) }
     val pressScope = rememberCoroutineScope()
@@ -626,16 +604,11 @@ fun WeekdayBars(
         ) {
             // 1) Scale ticks fade in first (0..0.5s).
             Canvas(Modifier.fillMaxSize()) {
-                val t = timeline.value
-                val fadeIn = if (simpleAnim) 1f else (t / 0.5f).coerceIn(0f, 1f)
+                val fadeIn = gridAlpha.value
                 val scaleAlpha = fadeIn * 0.85f
                 val trackStart = labelW + gap
                 val trackW = (size.width - labelW - valueW - gap * 2f).coerceAtLeast(1f)
                 val lineCol = c.line.copy(alpha = c.line.alpha * scaleAlpha)
-                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = 9.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.CENTER
-                }
                 for (i in 0..3) {
                     val x = trackStart + trackW * i / 3f
                     drawLine(lineCol, Offset(x, 4.dp.toPx()), Offset(x, size.height - 4.dp.toPx()), 1.dp.toPx())
@@ -648,21 +621,11 @@ fun WeekdayBars(
                 val trackStart = labelW + gap
                 val trackW = (size.width - labelW - valueW - gap * 2f).coerceAtLeast(1f)
                 val rowH = size.height / 7f
-                val namePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = 12.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.LEFT
-                }
-                val valPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = 12.sp.toPx()
-                    textAlign = android.graphics.Paint.Align.RIGHT
-                    typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-                }
-                val peakIdx = wd.indices.maxByOrNull { wd[it] } ?: -1
                 names.forEachIndexed { i, n ->
                     val v = wd.getOrElse(i) { 0.0 }
                     val isPeak = i == peakIdx && v > 0.0
                     val delaySec = 0.5f + i * 0.08f
-                    val p = if (simpleAnim) 1f else ((t - delaySec) / 0.62f).coerceIn(0f, 1f)
+                    val p = if (simpleAnim || t >= 1.6f) 1f else ((t - delaySec) / 0.62f).coerceIn(0f, 1f)
                     val eased = if (simpleAnim) 1f else springEaseOvershoot6(p)
                     val cy = rowH * i + rowH * 0.5f
                     val trackH = 9.dp.toPx()
@@ -678,7 +641,6 @@ fun WeekdayBars(
                     val frac = ((v / maxV).toFloat().coerceIn(0f, 1f))
                     val grow = if (p <= 0f) 0f else eased.coerceAtLeast(0f)
                     val isSelected = selected == i
-                    val fillW = trackW * frac * grow
                     val baseCol = if (isPeak) c.accent else Color(
                         red = c.accent.red * 0.38f + c.fgDim.red * 0.34f,
                         green = c.accent.green * 0.38f + c.fgDim.green * 0.34f,
@@ -711,7 +673,7 @@ fun WeekdayBars(
 
                     // Weekday name.
                     namePaint.color = (if (isSelected || isPeak) c.accentInk else c.fgDim).toArgb()
-                    val baseline = cy - (namePaint.fontMetrics.ascent + namePaint.fontMetrics.descent) * 0.5f
+                    val baseline = cy - baselineOffset
                     drawContext.canvas.nativeCanvas.drawText(n, 0f, baseline, namePaint)
 
                     // Count-up value at right, follows the exact spring progress.
@@ -846,9 +808,4 @@ fun HeroProgressBar(
                 .background(Brush.horizontalGradient(listOf(c.accent2, c.accent)))
         )
     }
-}
-
-@Composable
-fun TypeLine(text: String, modifier: Modifier = Modifier) {
-    GsText(text, modifier = modifier, size = 11.5.sp, color = gsColors.fgFaint, lineHeight = 18.sp)
 }

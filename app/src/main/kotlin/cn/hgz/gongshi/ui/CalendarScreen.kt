@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,9 +35,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import cn.hgz.gongshi.AppViewModel
 import cn.hgz.gongshi.Sheet
 import cn.hgz.gongshi.engine.Engine
+import cn.hgz.gongshi.dayHasRecord
 import java.time.LocalDate
 import kotlin.math.round
 
@@ -55,12 +61,18 @@ fun CalendarScreen(vm: AppViewModel) {
     val data = vm.data
     val w = data.work
     val c = gsColors
-    val ledger = remember(data) { Engine.viewOf(w) }
+    val ledger = data.ledger
     val y = vm.calYear
     val m = vm.calMonth
     val ms = remember(data, y, m) { Engine.monthStats(ledger, y, m) }
-    val t = Engine.today()
+    val now = LocalDate.now()
+    val t = remember(now) { Engine.today(now) }
     val calMode = vm.calMode
+    val availableYears = remember(data, now.year) { (data.recordYears + now.year).distinct().sorted() }
+    val chipYears = remember(availableYears, y) {
+        if (y in availableYears) availableYears else (availableYears + y).distinct().sorted()
+    }
+    val hasYearData = remember(data, y) { y in data.recordYears }
 
     Box(Modifier.fillMaxSize()) {
         CollapsingPage(
@@ -81,8 +93,17 @@ fun CalendarScreen(vm: AppViewModel) {
                         options = listOf("日历", "明细"),
                         selectedIndex = if (calMode == "cal") 0 else 1,
                         onSelect = { vm.switchCalMode(if (it == 0) "cal" else "list") },
-                        modifier = Modifier.padding(bottom = 12.dp),
                     )
+                    YearChipRow(
+                        years = chipYears,
+                        availableYears = availableYears,
+                        selected = y,
+                        onSelect = { vm.switchYear(it) },
+                        modifier = Modifier.padding(top = 10.dp, bottom = 12.dp),
+                    )
+                    if (!hasYearData) {
+                        EmptyYearNotice(year = y, modifier = Modifier.padding(bottom = 12.dp))
+                    }
                     if (calMode == "cal") {
                         CalendarCard(vm, ledger, y, m, ms, t)
                     } else {
@@ -102,6 +123,96 @@ fun CalendarScreen(vm: AppViewModel) {
         ) {
             SelectionBar(vm, ledger)
         }
+    }
+}
+
+@Composable
+private fun YearChipRow(
+    years: List<Int>,
+    availableYears: List<Int>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = gsColors
+    Row(
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        years.forEach { year ->
+            val active = year == selected
+            val isBlankTemp = year !in availableYears
+            val shape = RoundedCornerShape(99.dp)
+            val bg = if (active) c.accent else if (isBlankTemp) Color.Transparent else c.surface2
+            var base = Modifier
+                .heightIn(min = 36.dp)
+                .clip(shape)
+                .background(bg)
+            if (isBlankTemp && !active) {
+                base = base.drawBehind {
+                    drawRoundRect(
+                        color = c.fgFaint,
+                        style = Stroke(
+                            width = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                        ),
+                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                    )
+                }
+            } else if (isBlankTemp && active) {
+                base = base.drawBehind {
+                    drawRoundRect(
+                        color = c.onPrimary.copy(alpha = 0.85f),
+                        style = Stroke(
+                            width = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+                        ),
+                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                    )
+                }
+            }
+            Box(
+                modifier = base
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { onSelect(year) },
+                    )
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                GsText(
+                    if (isBlankTemp) "$year 年（空）" else "$year 年",
+                    size = 12.5.sp,
+                    color = if (active) c.onPrimary else if (isBlankTemp) c.fgFaint else c.fg,
+                    weight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                    num = true,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyYearNotice(year: Int, modifier: Modifier = Modifier) {
+    val c = gsColors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(c.surface2)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+    ) {
+        GsText("$year 年暂无记录", size = 13.5.sp, color = c.fg, weight = FontWeight.SemiBold)
+        GsText(
+            "保存第一条工时、备注、报销、发薪或扣款后，会出现在年份按钮中。",
+            modifier = Modifier.padding(top = 3.dp),
+            size = 11.5.sp,
+            color = c.fgDim,
+            lineHeight = 17.sp,
+        )
     }
 }
 
@@ -253,7 +364,7 @@ private fun CalendarCard(
                                             maxLines = 1,
                                         )
                                     }
-                                    if (note.isNotEmpty()) {
+                                    if (note.isNotEmpty() || !rec?.costs.isNullOrEmpty()) {
                                         Box(
                                             modifier = Modifier
                                                 .padding(bottom = 5.dp)
@@ -319,12 +430,14 @@ private fun DetailListCard(vm: AppViewModel, ledger: cn.hgz.gongshi.engine.Ledge
     val c = gsColors
     val filters = listOf("all" to "全部", "month" to "本月", "over8" to "超8h", "note" to "有备注")
     val filterIdx = filters.indexOfFirst { it.first == vm.filter }.coerceAtLeast(0)
-    val prefix = vm.calYear.toString() + "-" + Engine.pad(vm.calMonth)
+    val year = vm.calYear
+    val prefix = year.toString() + "-" + Engine.pad(vm.calMonth)
     val keys = ledger.days.keys.filter { k ->
+        if (!k.startsWith("$year-")) return@filter false
         val e = ledger.days[k]
         val h = Engine.hoursOf(ledger, k)
         val n = e?.note ?: ""
-        if (!(h > 0) && n.isEmpty()) return@filter false
+        if (e == null || !dayHasRecord(e)) return@filter false
         when (vm.filter) {
             "over8" -> h > 8
             "note" -> n.isNotEmpty()
@@ -395,7 +508,7 @@ private fun DetailListCard(vm: AppViewModel, ledger: cn.hgz.gongshi.engine.Ledge
                             }
                         }
                         GsText(
-                            e?.note?.takeIf { it.isNotEmpty() } ?: ("时薪 " + Engine.moneyPlain(round(rate * 100))),
+                            e?.note?.takeIf { it.isNotEmpty() } ?: if (!e?.costs.isNullOrEmpty()) "报销 ${Engine.money(Engine.dayCostCents(ledger, k))}" else ("时薪 " + Engine.moneyPlain(round(rate * 100))),
                             modifier = Modifier.padding(top = 1.dp),
                             size = 11.5.sp,
                             color = c.fgDim,

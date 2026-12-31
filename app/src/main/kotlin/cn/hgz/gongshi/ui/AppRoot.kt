@@ -1,5 +1,7 @@
 package cn.hgz.gongshi.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -45,12 +47,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,7 +130,7 @@ fun AppRoot(vm: AppViewModel) {
     val animMode = if (vm.animMode == "simple") AnimMode.Simple else AnimMode.Full
 
     GsThemeProvider(dark = dark, accent = vm.accent) {
-      CompositionLocalProvider(LocalAnimMode provides animMode, LocalHighFps provides true) {
+      CompositionLocalProvider(LocalAnimMode provides animMode) {
         val c = gsColors
         Box(Modifier.fillMaxSize().background(c.bg)) {
             if (!vm.privacyAccepted) {
@@ -145,6 +145,7 @@ fun AppRoot(vm: AppViewModel) {
                     SheetHost(vm)
                     RippleOverlay(vm)
                     ConfirmHost(vm)
+                    if (vm.offerFolder && !splashVisible) FolderOffer(vm)
                     GoalConfettiHost(vm)
                 }
             }
@@ -954,15 +955,7 @@ private fun SimpleSplashOverlay(opening: Boolean) {
 @Composable
 private fun GoalConfettiHost(vm: AppViewModel) {
     val id = vm.goalCelebrateVisibleId
-    val show = vm.page == 0 && id > 0
-    if (show) {
-        key(id) {
-            GoalConfettiOverlay(
-                triggerId = id,
-                active = true,
-                accentSpec = accentSpec(vm.accent),
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+    if (id != 0 && vm.page == 0) {
+        key(id) { GoalConfettiOverlay(accentSpec(vm.accent)) { vm.finishCelebration(id) } }
     }
 }

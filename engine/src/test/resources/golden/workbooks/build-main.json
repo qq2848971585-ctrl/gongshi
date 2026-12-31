@@ -56,7 +56,9 @@
       }
     },
     "payouts": [],
-    "profile": {},
+    "profile": {
+      "year": 2026
+    },
     "rates": [],
     "notes": {},
     "found": [

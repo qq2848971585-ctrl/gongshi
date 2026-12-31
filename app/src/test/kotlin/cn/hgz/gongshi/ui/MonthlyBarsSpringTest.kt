@@ -4,6 +4,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MonthlyBarsSpringTest {
+    @Test fun endsWithLastBar() {
+        org.junit.Assert.assertEquals(2000, chartDurationMs(12))
+        org.junit.Assert.assertEquals(1600, chartDurationMs(7))
+    }
+
     @Test
     fun springOvershootsAroundSixPercentAndSettles() {
         val samples = (0..100).map { springEaseOvershoot6(it / 100f) }

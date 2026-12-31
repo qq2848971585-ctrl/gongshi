@@ -2,7 +2,6 @@ package cn.hgz.gongshi.engine
 
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.temporal.ChronoUnit
 
 /** A unit/job or an aggregated "all jobs" view that calculations can read. */
 interface Ledger {
@@ -97,7 +96,17 @@ object Engine {
     const val STEPS = 2
 
     fun pad(n: Int): String = if (n < 10) "0$n" else n.toString()
-    fun ds(y: Int, m: Int, d: Int): String = "$y-${pad(m)}-${pad(d)}"
+    // Reuse immutable date keys across month/year, weekday, cost and rate scans.
+    // Bound memory to one year per worker; never cache mutable ledger entries.
+    private class DateKeys(val year: Int) {
+        val months = Array(12) { m -> Array(31) { d -> "$year-${pad(m + 1)}-${pad(d + 1)}" } }
+    }
+    private val dates = ThreadLocal<DateKeys>()
+    fun ds(y: Int, m: Int, d: Int): String {
+        if (m !in 1..12 || d !in 1..31) return "$y-${pad(m)}-${pad(d)}"
+        val keys = dates.get()?.takeIf { it.year == y } ?: DateKeys(y).also { dates.set(it) }
+        return keys.months[m - 1][d - 1]
+    }
     fun ymd(s: String): Triple<Int, Int, Int> {
         val p = s.split("-")
         return Triple(p.getOrNull(0)?.toIntOrNull() ?: 0, p.getOrNull(1)?.toIntOrNull() ?: 0, p.getOrNull(2)?.toIntOrNull() ?: 0)
@@ -131,6 +140,23 @@ object Engine {
             if (r.effectiveFrom <= date && (best == null || r.effectiveFrom >= best.effectiveFrom)) best = r
         }
         return best?.rate ?: 0.0
+    }
+
+    /** Opening rate includes any change effective on January 1. */
+    fun yearRates(st: Ledger, year: Int): List<Rate> {
+        val start = "$year-01-01"
+        val opening = rateFor(st, start)
+        val changes = st.rates.filter { it.effectiveFrom > start && it.effectiveFrom.startsWith("$year-") }
+            .sortedBy { it.effectiveFrom }
+        if (opening <= 0 && changes.isEmpty()) return emptyList()
+        return listOf(Rate(start, opening)) + changes
+    }
+
+    fun replaceYearRates(job: Job, year: Int, rates: List<Rate>) {
+        require(rates.all { it.effectiveFrom.startsWith("$year-") })
+        job.rates.removeAll { it.effectiveFrom.startsWith("$year-") }
+        job.rates.addAll(rates)
+        job.rates.sortBy { it.effectiveFrom }
     }
 
     fun dayCents(st: Ledger, date: String): Double {
@@ -185,7 +211,7 @@ object Engine {
             cents += s.cents
         }
         var paidC = 0.0
-        val pays = st.payouts.sortedBy { it.date }
+        val pays = st.payouts.filter { it.date.startsWith("$y-") }.sortedBy { it.date }
         for (p in pays) paidC += jsRound((if (p.amount.isFinite()) p.amount else 0.0) * 100.0)
         val ded = deductOf(st, y)
         return YearStats(
@@ -236,7 +262,6 @@ object Engine {
         var workDays = 0
         var streak = 0
         var bestStreak = 0
-        var prev: String? = null
         var first: String? = null
         var last: String? = null
         for (m in 1..12) {
@@ -251,20 +276,11 @@ object Engine {
                     if (maxDay == null || h > maxDay.hours) maxDay = DayHours(k, h)
                     if (minDay == null || h < minDay.hours) minDay = DayHours(k, h)
                     if (h > standard) over++
-                    if (isWeekend(k)) weekend++
-                    if (prev != null) {
-                        val a = ymd(prev)
-                        val b = ymd(k)
-                        val diff = try {
-                            ChronoUnit.DAYS.between(LocalDate.of(a.first, a.second, a.third), LocalDate.of(b.first, b.second, b.third))
-                        } catch (e: Exception) { 0L }
-                        streak = if (diff == 1L) streak + 1 else 1
-                    } else streak = 1
+                    if (LocalDate.of(y, m, d).dayOfWeek.value >= 6) weekend++
+                    streak++ // The loop already visits consecutive calendar dates, including leap days.
                     if (streak > bestStreak) bestStreak = streak
-                    prev = k
                 } else {
                     streak = 0
-                    prev = null
                 }
             }
         }
@@ -279,8 +295,7 @@ object Engine {
                 val k = ds(y, m, d)
                 val h = hoursOf(st, k)
                 if (h > 0) {
-                    val p = ymd(k)
-                    val dow = try { LocalDate.of(p.first, p.second, p.third).dayOfWeek.value - 1 } catch (e: Exception) { 0 }
+                    val dow = LocalDate.of(y, m, d).dayOfWeek.value - 1
                     arr[dow] += h
                 }
             }
@@ -309,13 +324,20 @@ object Engine {
             for ((k, e) in j.days) {
                 if (e.rawNumber) continue
                 val h = if (e.hours.isFinite()) e.hours else 0.0
-                if (!(h > 0) && e.note.isEmpty()) continue
+                if (!(h > 0) && e.note.isEmpty() && e.costs.isNullOrEmpty()) continue
                 val cur = days[k]
                 if (cur != null) {
                     cur.hours = jsRound((cur.hours + h) * 10.0) / 10.0
                     if (e.note.isNotEmpty()) cur.note = if (cur.note.isNotEmpty()) cur.note + " · " + e.note else e.note
                 } else {
                     days[k] = DayRecord(hours = h, note = e.note)
+                }
+                e.costs?.let { costs ->
+                    val day = days.getValue(k)
+                    val totals = day.costs ?: linkedMapOf<String, Double>().also { day.costs = it }
+                    for ((tag, amount) in costs) {
+                        totals[tag] = (jsRound((totals[tag] ?: 0.0) * 100) + jsRound(amount * 100)) / 100
+                    }
                 }
                 if (h > 0) cents[k] = (cents[k] ?: 0.0) + dayCents(j, k)
             }
@@ -380,6 +402,7 @@ object Engine {
             for (d in 1..n) {
                 val k = ds(y, m, d)
                 val c = costOf(st, k)
+                if (c.isEmpty()) continue
                 var any = false
                 for (nm in names) {
                     val v = jsRound((c[nm] ?: 0.0) * 100.0)

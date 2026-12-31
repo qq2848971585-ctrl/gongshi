@@ -170,7 +170,8 @@ object WidgetStore {
         dark: Boolean,
         now: LocalDate = LocalDate.now(),
     ): String {
-        val y = state.profile.year
+        // Widgets always follow the real current date, regardless of the year viewed in the App.
+        val y = now.year
         val view = Engine.viewOf(state)
         val ys = Engine.yearStats(view, y)
         val t = Engine.today(now)

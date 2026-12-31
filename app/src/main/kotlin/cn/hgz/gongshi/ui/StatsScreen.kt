@@ -1,6 +1,5 @@
 package cn.hgz.gongshi.ui
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -24,9 +23,9 @@ fun StatsScreen(vm: AppViewModel) {
     val w = data.work
     val c = gsColors
     val y = w.profile.year
-    val ledger = remember(data) { Engine.viewOf(w) }
-    val ys = remember(data, y) { Engine.yearStats(ledger, y) }
-    val ins = remember(data, y) { Engine.insights(ledger, y, 8.0) }
+    val ledger = data.ledger
+    val ys = data.annual
+    val ins = data.insights
     val now = LocalDate.now()
     val curM = if (now.year == y) now.monthValue else 0
     val wd = remember(data, y) { Engine.weekdayDist(ledger, y) }

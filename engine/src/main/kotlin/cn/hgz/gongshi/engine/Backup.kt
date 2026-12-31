@@ -114,7 +114,7 @@ object Backup {
                 }
                 h = Engine.sanitize(h)
                 val cur = job.days[k]
-                if (h == 0.0 && note.isEmpty()) {
+                if (h == 0.0 && note.isEmpty() && !hasCosts(costsVal.asObj())) {
                     if (mode == ImportMode.REPLACE) job.days.remove(k)
                     continue
                 }
@@ -197,6 +197,8 @@ object Backup {
         is JsonValue.Bool -> v.value.toString()
         else -> ""
     }
+
+    private fun hasCosts(obj: JsonValue.Obj?) = COST_NAMES.any { (obj?.fields?.get(it).asNum() ?: 0.0) > 0 }
 
     private fun costsJson(costs: Map<String, Double>): JsonValue.Obj {
         val o = JsonValue.Obj()
@@ -286,7 +288,7 @@ object Backup {
                     c2 = v.fields["costs"].asObj()
                 }
                 h = Engine.sanitize(h)
-                if (h == 0.0 && note.isEmpty()) continue
+                if (h == 0.0 && note.isEmpty() && !hasCosts(c2)) continue
                 val rec = DayRecord(hours = h, note = note)
                 if (c2 != null) {
                     val kc = LinkedHashMap<String, Double>()
@@ -448,7 +450,8 @@ object Backup {
             val cur = job.days[k]
             if (h == 0.0 && note.isEmpty()) continue
             val rec = if (cur != null && mode == ImportMode.MERGE) {
-                DayRecord(
+                cur.copy(
+                    rawNumber = false,
                     hours = if (h > 0) h else cur.hours,
                     note = if (note.isNotEmpty()) note else cur.note,
                 )

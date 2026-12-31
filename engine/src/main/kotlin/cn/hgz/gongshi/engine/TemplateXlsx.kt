@@ -18,6 +18,130 @@ object TemplateXlsx {
     private val COLS = arrayOf("I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T")
     private val TAGCOLS = arrayOf("I", "J", "K", "L", "M", "N")
 
+    private class MonthAgg {
+        var hours = 0.0
+        var days = 0
+        var pay = 0.0
+    }
+
+    private class Summary(
+        val year: Int,
+        val base: Double,
+        val newRate: Double,
+        val switchDate: String,
+        val months: Array<MonthAgg>,
+        val totalHours: Double,
+        val totalDays: Int,
+        val totalPay: Double,
+        val oldPay: Double,
+        val newPay: Double,
+        val paidTotal: Double,
+        val payoutCount: Int,
+        val lastPayDate: String,
+        val payoutByDate: Map<String, Double>,
+        val costByTag: Map<String, Double>,
+        val costTotal: Double,
+        val costDays: Int,
+    ) {
+        val hasBase: Boolean get() = base > 0
+        val hasSwitch: Boolean get() = switchDate.length == 10
+        val hasNewRate: Boolean get() = newRate > 0
+    }
+
+    private fun summarize(map: JsonValue.Obj, year: Int): Summary {
+        val base = mNum(map, "base", 0.0)
+        val newRate = mNum(map, "newRate", 0.0)
+        val switchDate = mStr(map, "switchDate", "")
+        val hasBase = base > 0
+        val hasSwitch = switchDate.length == 10
+        val hasNew = newRate > 0
+        val months = Array(12) { MonthAgg() }
+        var totalHours = 0.0
+        var totalDays = 0
+        var totalPay = 0.0
+        var oldPay = 0.0
+        var newPay = 0.0
+        val days = mObj(map, "days")
+        for ((k, v) in days.fields) {
+            if (k.length != 10 || k.substring(0, 4).toIntOrNull() != year) continue
+            val mo = k.substring(5, 7).toIntOrNull() ?: continue
+            if (mo !in 1..12) continue
+            val h = when (v) {
+                is JsonValue.Num -> v.value
+                is JsonValue.Str -> v.value.toDoubleOrNull() ?: 0.0
+                else -> 0.0
+            }
+            if (!(h > 0) || !h.isFinite()) continue
+            val agg = months[mo - 1]
+            agg.hours += h
+            agg.days++
+            totalHours += h
+            totalDays++
+            val rate = if (!hasBase) null
+            else if (hasSwitch && k >= switchDate) (if (hasNew) newRate else null)
+            else base
+            if (rate != null) {
+                val pay = h * rate
+                agg.pay += pay
+                totalPay += pay
+                if (hasSwitch && k >= switchDate) newPay += pay else oldPay += pay
+            }
+        }
+        val payoutByDate = LinkedHashMap<String, Double>()
+        var paidTotal = 0.0
+        var payoutCount = 0
+        var lastDate = ""
+        for (item in mArr(map, "payouts")) {
+            val obj = objOf(item)
+            val date = mStr(obj, "date", "")
+            val amt = mNum(obj, "amount", 0.0)
+            paidTotal += amt
+            payoutCount++
+            if (date.length == 10) {
+                payoutByDate[date] = (payoutByDate[date] ?: 0.0) + amt
+                if (date > lastDate) lastDate = date
+            }
+        }
+        val costByTag = LinkedHashMap<String, Double>()
+        var costDays = 0
+        for ((k, v) in mObj(map, "costs").fields) {
+            if (k.length != 10 || k.substring(0, 4).toIntOrNull() != year) continue
+            val obj = v as? JsonValue.Obj ?: continue
+            var any = false
+            for ((tag, raw) in obj.fields) {
+                val amt = (raw as? JsonValue.Num)?.value ?: continue
+                if (amt > 0 && amt.isFinite()) {
+                    costByTag[tag] = (costByTag[tag] ?: 0.0) + amt
+                    any = true
+                }
+            }
+            if (any) costDays++
+        }
+        return Summary(
+            year = year, base = base, newRate = newRate, switchDate = switchDate,
+            months = months, totalHours = totalHours, totalDays = totalDays,
+            totalPay = totalPay, oldPay = oldPay, newPay = newPay,
+            paidTotal = paidTotal, payoutCount = payoutCount, lastPayDate = lastDate,
+            payoutByDate = payoutByDate,
+            costByTag = costByTag, costTotal = costByTag.values.sum(), costDays = costDays,
+        )
+    }
+
+    private fun dailyRate(s: Summary, date: String): Double? {
+        if (!s.hasBase) return null
+        if (s.hasSwitch && date >= s.switchDate) return if (s.hasNewRate) s.newRate else null
+        return s.base
+    }
+
+    private fun displayDate(iso: String): String = try {
+        val d = java.time.LocalDate.parse(iso)
+        "${d.year}-${d.monthValue}-${d.dayOfMonth}"
+    } catch (e: Exception) {
+        iso
+    }
+
+    private fun money2(d: Double): String = String.format(Locale.US, "¥%,.2f", d)
+
     private class Sst(xml0: String?) {
         val added = StringBuilder()
         var next: Int
@@ -125,7 +249,11 @@ object TemplateXlsx {
         return baos.toByteArray()
     }
 
-    fun buildFrom(template: ByteArray, map: JsonValue.Obj): ByteArray {
+    fun buildFrom(
+        template: ByteArray,
+        map: JsonValue.Obj,
+        nowMonth: Int = java.time.LocalDate.now().monthValue,
+    ): ByteArray {
         val files = unzip(template)
         val s1 = str(files["xl/worksheets/sheet1.xml"])
         val s3 = str(files["xl/worksheets/sheet3.xml"])
@@ -133,13 +261,31 @@ object TemplateXlsx {
         var workbookXml = str(files["xl/workbook.xml"])
         val sst = Sst(str(files["xl/sharedStrings.xml"]))
 
-        if (s1 != null) files["xl/worksheets/sheet1.xml"] = bytes(patchMainSheet(s1, map, sst))
-        if (s4 != null) files["xl/worksheets/sheet4.xml"] = bytes(patchPayroll(s4, mArr(map, "payouts")))
+        val yearInt = mNum(map, "year", 2026.0).toInt()
+        val summary = summarize(map, yearInt)
+        var currencyStyle = 18
+        if (s1 != null) {
+            val styles = str(files["xl/styles.xml"])
+            if (styles != null) {
+                val (updatedStyles, idx) = ensureCurrency2Style(styles)
+                files["xl/styles.xml"] = bytes(updatedStyles)
+                currencyStyle = idx
+            }
+            files["xl/worksheets/sheet1.xml"] = bytes(
+                patchMainSheet(s1, map, sst, summary, nowMonth, currencyStyle)
+            )
+        }
+        if (s4 != null) files["xl/worksheets/sheet4.xml"] = bytes(patchPayroll(s4, map, summary))
+        val s2 = str(files["xl/worksheets/sheet2.xml"])
+        if (s2 != null) files["xl/worksheets/sheet2.xml"] = bytes(patchMonthly(s2, summary))
         if (s3 != null) {
             files["xl/worksheets/sheet3.xml"] = bytes(
                 patchTags(
-                    patchNotes(s3, mObj(map, "notes"), mNum(map, "year", 2026.0).toInt(), sst),
-                    mObj(map, "costs"), mArr(map, "tagNames"), mNum(map, "year", 2026.0).toInt(), sst
+                    patchNotes(
+                        patchDaily(s3, map, summary),
+                        mObj(map, "notes"), yearInt, sst
+                    ),
+                    mObj(map, "costs"), mArr(map, "tagNames"), yearInt, sst
                 )
             )
         }
@@ -211,47 +357,188 @@ object TemplateXlsx {
         return zip(files)
     }
 
-    private fun patchMainSheet(str0: String, map: JsonValue.Obj, sst: Sst): String {
+    private fun patchMainSheet(
+        str0: String,
+        map: JsonValue.Obj,
+        sst: Sst,
+        s: Summary,
+        nowMonth: Int,
+        currencyStyle: Int,
+    ): String {
         val name = mStr(map, "name", "")
-        val year = mNum(map, "year", 2026.0)
-        val yearInt = year.toInt()
-        val base = mNum(map, "base", 0.0)
-        val newRate = mNum(map, "newRate", 0.0)
-        val switchDate = mStr(map, "switchDate", "")
+        val yearInt = s.year
         val days = mObj(map, "days")
         var str = str0
         if (name.isNotEmpty()) str = setShared(str, "C2", sst.add(name), "4")
-        var out = setNumber(str, "G2", year, "5")
-        if (base > 0) out = setNumber(out, "C4", base, "11")
-        out = if (newRate > 0) setNumber(out, "C5", newRate, "11") else clearCell(out, "C5", "11")
-        out = if (switchDate.length == 10) setNumber(out, "F4", serial(switchDate), "12") else clearCell(out, "F4", "12")
+        var out = setNumber(str, "G2", yearInt.toDouble(), "5")
+        out = setCachedText(out, "B1", "工时记录表　${yearInt}年")
+        if (s.hasBase) out = setNumber(out, "C4", s.base, "11") else out = clearCell(out, "C4", "11")
+        out = if (s.hasNewRate) setNumber(out, "C5", s.newRate, "11") else clearCell(out, "C5", "11")
+        out = if (s.hasSwitch) setNumber(out, "F4", serial(s.switchDate), "12") else clearCell(out, "F4", "12")
+
+        // Month columns I..T, day rows 3..33.
         for (i in 1..12) {
             val col = COLS[i - 1]
+            val dim = java.time.YearMonth.of(yearInt, i).lengthOfMonth()
             for (d in 1..31) {
                 val cell = col + (d + 2)
-                val v = mNum(days, String.format(Locale.US, "%04d-%02d-%02d", yearInt, i, d), 0.0)
+                val v = if (d <= dim)
+                    mNum(days, String.format(Locale.US, "%04d-%02d-%02d", yearInt, i, d), 0.0)
+                else 0.0
                 out = if (v > 0) setNumber(out, cell, v, "9") else clearCell(out, cell, "9")
             }
+        }
+
+        // Cached totals so viewers that do not recalculate still show App values.
+        for (i in 1..12) out = setCachedNumber(out, COLS[i - 1] + "34", s.months[i - 1].hours)
+        out = setCachedNumber(out, "B9", s.totalHours)
+        out = setCachedNumber(out, "D9", s.totalDays.toDouble())
+        val glance = arrayOf(
+            "C19" to 0, "G19" to 8, "E19" to 4,
+            "C20" to 1, "G20" to 9, "E20" to 5,
+            "C21" to 2, "G21" to 10, "E21" to 6,
+            "C22" to 3, "G22" to 11, "E22" to 7,
+        )
+        for ((cell, idx) in glance) out = setCachedNumber(out, cell, s.months[idx].hours)
+        val monthIdx = (nowMonth - 1).coerceIn(0, 11)
+        out = setCachedNumber(out, "F9", s.months[monthIdx].hours)
+
+        val missingNew = s.hasSwitch && !s.hasNewRate
+        if (!s.hasBase) {
+            out = setCachedText(out, "B12", "—")
+            out = setCachedText(out, "D12", "—")
+            out = setCachedText(out, "F12", "—")
+        } else {
+            out = setCachedNumber(out, "B12", s.oldPay)
+            if (!s.hasSwitch || !s.hasNewRate) out = setCachedText(out, "D12", "—")
+            else out = setCachedNumber(out, "D12", s.newPay)
+            if (missingNew) out = setCachedText(out, "F12", "—")
+            else out = setCachedNumber(out, "F12", s.totalPay)
+        }
+        out = setNumber(out, "B16", s.paidTotal, "18")
+        out = setNumber(out, "F16", s.payoutCount.toDouble(), "19")
+        if (!s.hasBase || missingNew) out = setCachedText(out, "D16", "—")
+        else out = setCachedNumber(out, "D16", s.totalPay - s.paidTotal)
+
+        // 年度概览 · 报销项目（六类金额直接列在概览中）
+        val defaultTags = listOf("路费", "吃饭", "住宿", "工地", "充电", "加油")
+        val rawTags = mArr(map, "tagNames").map { strOf(it) }
+        val tags = (if (rawTags.isEmpty()) defaultTags else rawTags).take(6)
+        for (i in 0 until 6) {
+            val col = ('B' + i).toString()
+            val tag = tags.getOrElse(i) { "" }
+            out = upsertString(out, "${col}13", tag, "10", sst)
+            val amount = if (tag.isEmpty()) 0.0 else (s.costByTag[tag] ?: 0.0)
+            out = upsertNumber(out, "${col}14", amount, currencyStyle.toString(), keepZero = true)
+        }
+        val costLine = if (s.costDays > 0)
+            "报销合计：${money2(s.costTotal)}（${s.costDays} 天有报销）"
+        else "报销合计：${money2(s.costTotal)}"
+        out = upsertString(out, "B17", costLine, "15", sst)
+        out = ensureMerge(out, "B17:G17")
+        return out
+    }
+
+    private fun patchMonthly(str0: String, s: Summary): String {
+        var out = str0
+        val baseText = if (s.hasBase) money2(s.base) else "待填写"
+        val newText = if (!s.hasSwitch || !s.hasNewRate) "未设置"
+        else money2(s.newRate) + "（" + displayDate(s.switchDate) + " 起）"
+        val hoursText = String.format(Locale.US, "%.1f", s.totalHours)
+        out = setCachedText(
+            out, "B2",
+            "年份：${s.year}     原时薪：$baseText     新时薪：$newText     全年工时：$hoursText 小时"
+        )
+        for (m in 1..12) {
+            val row = m + 4
+            val agg = s.months[m - 1]
+            out = setCachedNumber(out, "C$row", agg.hours)
+            out = setCachedNumber(out, "D$row", agg.days.toDouble())
+            if (agg.days > 0) out = setCachedNumber(out, "E$row", agg.hours / agg.days)
+            else out = setCachedText(out, "E$row", "—")
+            out = setCachedNumber(out, "F$row", agg.hours / 8.0)
+            if (!s.hasBase) out = setCachedText(out, "G$row", "—")
+            else out = setCachedNumber(out, "G$row", agg.pay)
+            if (agg.hours > 0 && s.totalHours > 0) out = setCachedNumber(out, "H$row", agg.hours / s.totalHours)
+            else out = setCachedText(out, "H$row", "—")
+        }
+        out = setCachedNumber(out, "C17", s.totalHours)
+        out = setCachedNumber(out, "D17", s.totalDays.toDouble())
+        if (s.totalDays > 0) out = setCachedNumber(out, "E17", s.totalHours / s.totalDays)
+        else out = setCachedText(out, "E17", "—")
+        out = setCachedNumber(out, "F17", s.totalHours / 8.0)
+        if (!s.hasBase) out = setCachedText(out, "G17", "—")
+        else out = setCachedNumber(out, "G17", s.totalPay)
+        if (s.totalHours > 0) out = setCachedNumber(out, "H17", 1.0)
+        else out = setCachedText(out, "H17", "—")
+        return out
+    }
+
+    private fun patchDaily(str0: String, map: JsonValue.Obj, s: Summary): String {
+        var out = setCachedText(str0, "B1", "每日备注　${s.year}年")
+        val days = mObj(map, "days")
+        val weekNames = arrayOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+        val first = try { java.time.LocalDate.of(s.year, 1, 1) } catch (e: Exception) { return out }
+        for (idx in 0 until 365) {
+            val date = first.plusDays(idx.toLong())
+            if (date.year != s.year) break
+            val row = idx + 5
+            val k = date.toString()
+            out = setCachedNumber(out, "B$row", serial(k))
+            out = setCachedText(out, "C$row", weekNames[date.dayOfWeek.value - 1])
+            val h = mNum(days, k, 0.0)
+            val rate = if (h > 0) dailyRate(s, k) else null
+            if (h > 0) {
+                out = setCachedNumber(out, "D$row", h)
+                if (rate != null) {
+                    out = setCachedNumber(out, "E$row", rate)
+                    out = setCachedNumber(out, "F$row", h * rate)
+                } else {
+                    out = setCachedText(out, "E$row", "")
+                    out = setCachedText(out, "F$row", "")
+                }
+            } else {
+                out = setCachedText(out, "D$row", "")
+                out = setCachedText(out, "E$row", "")
+                out = setCachedText(out, "F$row", "")
+            }
+            val paid = s.payoutByDate[k] ?: 0.0
+            if (paid != 0.0) out = setCachedNumber(out, "G$row", paid)
+            else out = setCachedText(out, "G$row", "")
         }
         return out
     }
 
-    private fun patchPayroll(str0: String, list: List<JsonValue>): String {
+    private fun patchPayroll(str0: String, map: JsonValue.Obj, s: Summary): String {
+        val list = mArr(map, "payouts")
         var str = str0
+        var total = 0.0
+        var lastDate = ""
         for (i in 0 until 24) {
             val row = (i + 5).toString()
             if (i < list.size) {
                 val obj = list[i] as? JsonValue.Obj ?: JsonValue.Obj()
                 val date = mStr(obj, "date", "")
+                val amt = mNum(obj, "amount", 0.0)
+                total += amt
+                if (date.length == 10 && date > lastDate) lastDate = date
                 str = setNumber(str, "B$row", (i + 1).toDouble(), "56")
                 str = setNumber(str, "C$row", if (date.length == 10) serial(date) else 0.0, "57")
-                str = setNumber(str, "D$row", mNum(obj, "amount", 0.0), "58")
+                str = setNumber(str, "D$row", amt, "58")
             } else {
                 str = clearCell(str, "B$row", "56")
                 str = clearCell(str, "C$row", "57")
                 str = clearCell(str, "D$row", "58")
             }
         }
+        str = setCachedNumber(str, "D30", total)
+        str = setCachedText(str, "E30", "共 ${list.size} 次")
+        val lastText = if (lastDate.isEmpty()) "—" else displayDate(lastDate)
+        val pendingText = if (!s.hasBase) "—" else money2(s.totalPay - total)
+        str = setCachedText(
+            str, "B2",
+            "已发合计：${money2(total)}        发薪 ${list.size} 次        最近：$lastText        待发：$pendingText"
+        )
         return str
     }
 
@@ -593,13 +880,16 @@ object TemplateXlsx {
         }
     }
 
-    private fun fmtNum(d: Double): String {
-        return if (Math.abs(d - Math.rint(d)) < 1.0E-9) {
-            Math.rint(d).toLong().toString()
-        } else {
-            (Math.round(d * 10.0) / 10.0).toString()
+    private fun numText(d: Double): String {
+        if (!d.isFinite()) return "0"
+        if (d == 0.0) return "0"
+        if (Math.abs(d) < 1.0E15 && Math.abs(d - Math.rint(d)) < 1.0E-9) {
+            return Math.rint(d).toLong().toString()
         }
+        return d.toString()
     }
+
+    private fun fmtNum(d: Double): String = numText(d)
 
     private fun colLetter(i0: Int): String {
         var i = i0
@@ -620,6 +910,37 @@ object TemplateXlsx {
 
     private fun replaceRange(str: String, start: Int, endExclusive: Int, replacement: String): String =
         str.substring(0, start) + replacement + str.substring(endExclusive)
+
+    private fun setCachedNumber(str: String, cell: String, d: Double): String =
+        setCachedValue(str, cell, numText(d), false)
+
+    private fun setCachedText(str: String, cell: String, value: String): String =
+        setCachedValue(str, cell, value, true)
+
+    private fun setCachedValue(str: String, cell: String, value: String, isString: Boolean): String {
+        val start = str.indexOf("<c r=\"$cell\"")
+        if (start < 0) return str
+        val tagEnd = str.indexOf('>', start)
+        if (tagEnd < 0) return str
+        val selfClosing = tagEnd > start && str[tagEnd - 1] == '/'
+        val end = if (selfClosing) tagEnd + 1 else {
+            val close = str.indexOf("</c>", tagEnd + 1)
+            if (close < 0) return str
+            close + 4
+        }
+        val rawTag = str.substring(start, if (selfClosing) tagEnd - 1 else tagEnd)
+        val tag = rawTag.replace(Regex("\\s+t=\"[^\"]*\""), "")
+        val body = if (selfClosing) "" else str.substring(tagEnd + 1, end - 4)
+        val formula = Regex("<f\\b[^>]*?(?:/>|>[\\s\\S]*?</f>)").find(body)?.value
+        val escaped = if (isString) esc(value) else value
+        val typeAttr = if (isString) " t=\"str\"" else ""
+        val replacement = if (formula != null) {
+            "$tag$typeAttr>$formula<v>$escaped</v></c>"
+        } else {
+            "$tag$typeAttr><v>$escaped</v></c>"
+        }
+        return replaceRange(str, start, end, replacement)
+    }
 
     private fun setNumber(str: String, cell: String, d: Double, style: String): String {
         val m = cellPattern(cell).find(str) ?: return str
@@ -684,15 +1005,21 @@ object TemplateXlsx {
         return replaceRange(str, rm.range.first, rm.range.last + 1, replacement)
     }
 
-    private fun upsertNumber(str: String, cell: String, d: Double, style: String): String {
+    private fun upsertNumber(
+        str: String,
+        cell: String,
+        d: Double,
+        style: String,
+        keepZero: Boolean = false,
+    ): String {
         val m = cellPattern(cell).find(str)
         if (m != null) {
             val s = styleOf(m.groupValues[1], style)
-            val replacement = if (d > 0) "<c r=\"$cell\" s=\"$s\"><v>${fmtNum(d)}</v></c>"
+            val replacement = if (d > 0 || keepZero) "<c r=\"$cell\" s=\"$s\"><v>${fmtNum(d)}</v></c>"
             else "<c r=\"$cell\" s=\"$s\"/>"
             return replaceRange(str, m.range.first, m.range.last + 1, replacement)
         }
-        if (d <= 0) return str
+        if (d <= 0 && !keepZero) return str
         val newCell = "<c r=\"$cell\" s=\"$style\"><v>${fmtNum(d)}</v></c>"
         val rowRe = Regex("<row r=\"(\\d+)\"([^>]*?)(/>|>(.*?)</row>)", RegexOption.DOT_MATCHES_ALL)
         val rowPart = cell.replace(Regex("[A-Z]"), "")
@@ -717,6 +1044,45 @@ object TemplateXlsx {
         return str
     }
 
+    private fun ensureCurrency2Style(str: String): Pair<String, Int> {
+        val start = str.indexOf("<cellXfs")
+        if (start < 0) return str to 18
+        val openEnd = str.indexOf('>', start)
+        val close = str.indexOf("</cellXfs>", openEnd)
+        if (openEnd < 0 || close < 0) return str to 18
+        val openTag = str.substring(start, openEnd)
+        val countMatch = Regex("count=\"(\\d+)\"").find(openTag)
+        val count = countMatch?.groupValues?.get(1)?.toIntOrNull() ?: 18
+        val newOpen = if (countMatch != null) {
+            replaceRange(openTag, countMatch.range.first, countMatch.range.last + 1, "count=\"${count + 1}\"")
+        } else openTag
+        val xf = "<xf numFmtId=\"166\" fontId=\"11\" fillId=\"8\" borderId=\"1\" xfId=\"0\" " +
+            "applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\">" +
+            "<alignment horizontal=\"center\" vertical=\"center\"/></xf>"
+        val out = str.substring(0, start) + newOpen + str.substring(openEnd).let { rest ->
+            val p = rest.indexOf("</cellXfs>")
+            rest.substring(0, p) + xf + rest.substring(p)
+        }
+        return out to count
+    }
+
+    private fun ensureMerge(str: String, ref: String): String {
+        if (str.contains("<mergeCell ref=\"$ref\"/>")) return str
+        val start = str.indexOf("<mergeCells")
+        if (start < 0) return str
+        val openEnd = str.indexOf('>', start)
+        val close = str.indexOf("</mergeCells>", openEnd)
+        if (openEnd < 0 || close < 0) return str
+        val openTag = str.substring(start, openEnd)
+        val m = Regex("count=\"(\\d+)\"").find(openTag)
+        val count = m?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val newOpen = if (m != null) {
+            replaceRange(openTag, m.range.first, m.range.last + 1, "count=\"${count + 1}\"")
+        } else openTag
+        return str.substring(0, start) + newOpen + str.substring(openEnd, close) +
+            "<mergeCell ref=\"$ref\"/>" + str.substring(close)
+    }
+
     private fun colIndex(s: String): Int {
         var i = 0
         for (ch in s) i = i * 26 + (ch - 'A') + 1
@@ -725,11 +1091,9 @@ object TemplateXlsx {
 
     private fun serial(s: String): Double {
         return try {
-            val parse = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(s) ?: return 0.0
-            val cal = Calendar.getInstance()
-            cal.clear()
-            cal.set(1899, 11, 30)
-            Math.rint((parse.time - cal.timeInMillis) / 86400000.0)
+            val date = java.time.LocalDate.parse(s)
+            val base = java.time.LocalDate.of(1899, 12, 30)
+            java.time.temporal.ChronoUnit.DAYS.between(base, date).toDouble()
         } catch (e: Exception) {
             0.0
         }

@@ -1,11 +1,10 @@
 package cn.hgz.gongshi.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,10 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,13 +29,9 @@ import cn.hgz.gongshi.AppViewModel
 import cn.hgz.gongshi.Sheet
 import cn.hgz.gongshi.engine.Deduction
 import cn.hgz.gongshi.engine.Engine
-import cn.hgz.gongshi.engine.Ledger
 import cn.hgz.gongshi.engine.Payout
-import cn.hgz.gongshi.engine.Rate
 import java.time.LocalDate
 import java.util.Locale
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.round
 
 @Composable
@@ -48,19 +41,16 @@ fun WageScreen(vm: AppViewModel) {
     val c = gsColors
     val member = w.activeMember()
     val y = w.profile.year
-    val ledger = remember(data) { Engine.viewOf(w) }
-    val ys = remember(data, y) { Engine.yearStats(ledger, y) }
+    val ledger = data.ledger
+    val ys = data.annual
     val segs = remember(data, y) { Engine.segments(ledger, y) }
     val today = LocalDate.now()
     val cur = remember(data, today) { Engine.rateFor(ledger, Engine.today(now = today)) }
     val f = remember(data, today) { forecastFor(ledger, today) }
 
-    val rateKey = remember(
-        w.meta.activeMember, w.meta.activeJob, y,
-        ledger.rates.joinToString("|") { "${it.effectiveFrom}:${it.rate}" },
-    ) { ledger.rates.joinToString("|") { "${it.effectiveFrom}:${it.rate}" } }
-    val sortedRates = remember(rateKey) { ledger.rates.sortedBy { it.effectiveFrom } }
-    val initBase = sortedRates.firstOrNull()?.let { String.format(Locale.US, "%.2f", it.rate) } ?: ""
+    val sortedRates = remember(data, y) { Engine.yearRates(ledger, y) }
+    val rateKey = listOf(w.meta.activeMember, w.meta.activeJob, y, sortedRates)
+    val initBase = sortedRates.firstOrNull()?.takeIf { it.rate > 0 }?.let { String.format(Locale.US, "%.2f", it.rate) } ?: ""
     val initNew = if (sortedRates.size > 1) String.format(Locale.US, "%.2f", sortedRates.last().rate) else ""
     val initDate = if (sortedRates.size > 1) sortedRates.last().effectiveFrom else ""
     var base by remember(rateKey) { mutableStateOf(initBase) }
@@ -68,7 +58,7 @@ fun WageScreen(vm: AppViewModel) {
     var date by remember(rateKey) { mutableStateOf(initDate) }
 
     CollapsingPage(
-        titleSmall = "工资",
+        titleSmall = "$y 年工资",
         titleBold = "工资",
         onRefresh = {
             vm.refresh()
@@ -124,7 +114,7 @@ fun WageScreen(vm: AppViewModel) {
 
                 // 时薪与调薪
                 GsCard(staggerIndex = 2) {
-                    CardHeader("时薪与调薪") {
+                    CardHeader("$y 年时薪与调薪") {
                         LinkText("多档编辑 ›", onClick = { vm.sheet = Sheet.Rates })
                     }
                     GsField(
@@ -211,7 +201,7 @@ fun WageScreen(vm: AppViewModel) {
                     CardHeader("发薪记录") {
                         LinkText("+ 记一笔", onClick = { vm.sheet = Sheet.Pay })
                     }
-                    val pays = ledger.payouts.sortedByDescending { it.date }
+                    val pays = ledger.payouts.filter { it.date.startsWith("$y-") }.sortedByDescending { it.date }
                     if (pays.isEmpty()) {
                         EmptyState("还没有发薪记录")
                     } else {
@@ -227,7 +217,7 @@ fun WageScreen(vm: AppViewModel) {
                     CardHeader("扣款项") {
                         LinkText("+ 记一笔", onClick = { vm.sheet = Sheet.Ded })
                     }
-                    val deds = ledger.deductions.sortedByDescending { it.date }
+                    val deds = ledger.deductions.filter { it.date.startsWith("$y-") }.sortedByDescending { it.date }
                     if (deds.isEmpty()) {
                         EmptyState("还没有扣款记录，借支、餐费、社保记这里")
                     } else {

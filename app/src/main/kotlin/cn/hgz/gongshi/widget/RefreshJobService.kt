@@ -6,16 +6,32 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
+import cn.hgz.gongshi.FolderStore
+import cn.hgz.gongshi.data.GongshiDatabase
+import cn.hgz.gongshi.data.LedgerRepository
+import kotlinx.coroutines.*
 
 class RefreshJobService : JobService() {
+    private var task: Job? = null
     override fun onStartJob(params: JobParameters?): Boolean {
         WidgetStore.ensureToday(this)
         WidgetProvider.refreshAll(this)
         try { RemindService.maybeNotify(this) } catch (_: Throwable) {}
-        return false
+        val store = FolderStore(this)
+        if (!store.needsBackup()) return false
+        task = CoroutineScope(Dispatchers.Main).launch {
+            val failed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val repo = LedgerRepository(GongshiDatabase.get(application))
+                    store.sync({ runBlocking { repo.exportJson() } }, backupOnly = true)
+                }.isFailure
+            }
+            jobFinished(params, failed)
+        }
+        return true
     }
 
-    override fun onStopJob(params: JobParameters?): Boolean = false
+    override fun onStopJob(params: JobParameters?): Boolean { task?.cancel(); return true }
 
     companion object {
         private const val JOB_ID = 0x1e1e

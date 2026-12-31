@@ -1,8 +1,8 @@
 package cn.hgz.gongshi.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.animation.AnimatedVisibility
-import kotlin.math.roundToInt
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -17,7 +17,6 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,18 +27,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,12 +47,11 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -71,12 +69,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import cn.hgz.gongshi.AppViewModel
+import cn.hgz.gongshi.dayHasRecord
 import cn.hgz.gongshi.Sheet
 import cn.hgz.gongshi.engine.COST_NAMES
 import cn.hgz.gongshi.engine.Engine
 import cn.hgz.gongshi.engine.JCOLORS
 import cn.hgz.gongshi.engine.MCOLORS
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.round
@@ -97,29 +97,11 @@ fun sheetKey(s: Sheet): String = when (s) {
     Sheet.Privacy -> "privacy"
     Sheet.Permissions -> "permissions"
     Sheet.Filing -> "filing"
-    is Sheet.MonthDetail -> "month-${s.month}"
 }
 
 @Composable
 fun SheetHost(vm: AppViewModel) {
     val current = vm.sheet
-    if (current is Sheet.MonthDetail) {
-        androidx.activity.compose.BackHandler { vm.closeSheet() }
-        MonthDetailSheet(vm, current.month)
-        return
-    }
-    // Keep DayEdit note overlay during its reverse animation too.
-    var lastNoteDate by remember { mutableStateOf<String?>(null) }
-    if (current is Sheet.DayEdit) lastNoteDate = current.date
-    if ((current is Sheet.DayEdit || lastNoteDate != null) && vm.noteMorphRect != null && vm.noteCardRect != null) {
-        androidx.activity.compose.BackHandler { vm.closeSheet() }
-        NoteCardMorphOverlay(vm, current?.let { (it as? Sheet.DayEdit)?.date } ?: lastNoteDate!!)
-        if (current == null) {
-            // reverse animation completed callback via LaunchedEffect inside overlay clears lastNoteDate? rely overlay internal; keep simple: after animation ends overlay clears noteMorphRect and SheetHost recomposes with lastNoteDate still set; add LaunchedEffect delay
-            LaunchedEffect(Unit) { kotlinx.coroutines.delay(450); if (vm.sheet == null) lastNoteDate = null }
-        }
-        return
-    }
     var held by remember { mutableStateOf<Sheet?>(null) }
     LaunchedEffect(current) {
         if (current != null) held = current
@@ -259,7 +241,7 @@ private fun SheetCard(vm: AppViewModel, sheet: Sheet) {
                 .verticalScroll(rememberScrollState())
                 .imePadding()
                 .navigationBarsPadding()
-                .padding(start = 18.dp, end = 18.dp, bottom = 20.dp),
+                .padding(start = GsSize.cardPadding, end = GsSize.cardPadding, bottom = GsSpace.xl),
         ) {
             key(sheetKey(sheet)) {
                 SheetContent(vm, sheet)
@@ -286,7 +268,6 @@ private fun SheetContent(vm: AppViewModel, sheet: Sheet) {
         Sheet.Privacy -> PrivacySheet(vm)
         Sheet.Permissions -> PermissionsSheet(vm)
         Sheet.Filing -> FilingSheet(vm)
-        is Sheet.MonthDetail -> MonthDetailSheet(vm, sheet.month)
     }
 }
 
@@ -440,16 +421,14 @@ private fun ProfileSheet(vm: AppViewModel) {
     val w = vm.work
     val member = w.activeMember()
     var name by remember { mutableStateOf(member?.name ?: "") }
-    var year by remember { mutableStateOf(w.profile.year.toString()) }
-    SheetTitle("姓名与年份", "年份决定首页、日历、统计显示哪一年的记录")
+    SheetTitle("姓名", "年份请在日历页顶部的年份按钮中切换")
     GsField("姓名", name, { name = it.take(20) }, placeholder = "你的名字")
-    GsField("年份", year, { year = it.filter { ch -> ch.isDigit() }.take(4) }, placeholder = "2026", numeric = true)
     SheetActions {
         GsButton("取消", onClick = { vm.closeSheet() }, modifier = Modifier.weight(1f), style = BtnStyle.Line)
-        GsButton("保存", onClick = { vm.updateProfile(name, year) }, modifier = Modifier.weight(1f))
+        GsButton("保存", onClick = { vm.updateProfile(name) }, modifier = Modifier.weight(1f))
     }
     Hint("也可以直接点首页顶部的姓名区域修改。")
-    Hint("保存后所有页面的年份与姓名立刻生效；已录入的数据都按日期保存，不会丢。")
+    Hint("当前查看 ${w.profile.year} 年；已录入的数据都按日期保存，不会丢。")
 }
 
 // ======================= 成员 =======================
@@ -466,7 +445,7 @@ private fun MembersSheet(vm: AppViewModel) {
             var n = 0
             m.jobs.forEach { j ->
                 h += Engine.yearStats(j, y).hours
-                n += j.days.size
+                n += j.days.count { (k, rec) -> k.startsWith("$y-") && dayHasRecord(rec) }
             }
             m.id to (h to n)
         }
@@ -748,7 +727,7 @@ private fun NumberPad(
 @Composable
 private fun KeypadSheet(vm: AppViewModel, date: String) {
     val data = vm.data
-    val ledger = remember(data) { Engine.viewOf(vm.work) }
+    val ledger = data.ledger
     val cur = remember(data, date) { Engine.hoursOf(ledger, date) }
     var kd by remember { mutableStateOf(if (cur > 0) Engine.hoursShort(cur) else "") }
     val d = remember(date) { Engine.ymd(date) }
@@ -770,7 +749,7 @@ private fun KeypadSheet(vm: AppViewModel, date: String) {
 @Composable
 private fun QuickFillSheet(vm: AppViewModel, date: String) {
     val data = vm.data
-    val ledger = remember(data) { Engine.viewOf(vm.work) }
+    val ledger = data.ledger
     val cur = remember(data, date) { Engine.hoursOf(ledger, date) }
     var kd by remember { mutableStateOf(if (cur > 0) Engine.hoursShort(cur) else "") }
     var fresh by remember { mutableStateOf(cur > 0) }
@@ -811,7 +790,7 @@ private fun DayEditSheet(vm: AppViewModel, date: String) {
 private fun DayEditCardContent(vm: AppViewModel, date: String) {
     val c = gsColors
     val data = vm.data
-    val ledger = remember(data) { Engine.viewOf(vm.work) }
+    val ledger = data.ledger
     val rec = remember(data, date) { ledger.days[date] }
     var hours by remember { mutableStateOf(Engine.sanitize(Engine.hoursOf(ledger, date))) }
     var note by remember { mutableStateOf(rec?.note ?: "") }
@@ -1020,10 +999,10 @@ private fun floor2(v: Double): Double = kotlin.math.floor(v * 100.0 + 0.5) / 100
 @Composable
 private fun RatesSheet(vm: AppViewModel) {
     val data = vm.data
-    val ledger = remember(data) { Engine.viewOf(vm.work) }
+    val ledger = data.ledger
     val rows = remember {
         mutableStateListOf<Pair<String, String>>().also { list ->
-            ledger.rates.forEach { r -> list.add(r.effectiveFrom to plainNum(r.rate)) }
+            Engine.yearRates(ledger, vm.calYear).filter { it.rate > 0 }.forEach { r -> list.add(r.effectiveFrom to plainNum(r.rate)) }
         }
     }
     SheetTitle("时薪设置", "每档从「生效日期」当天整日起生效，可加多档")
@@ -1047,11 +1026,11 @@ private fun RatesSheet(vm: AppViewModel) {
     }
     GsButton(
         "+ 增加一档",
-        onClick = { rows.add(todayStr() to "0") },
+        onClick = { rows.add(defaultEntryDateForYear(vm.calYear) to "0") },
         style = BtnStyle.Line,
         small = true,
     )
-    Hint("改完点保存，全年与历史金额会立即重算。")
+    Hint("仅编辑 ${vm.calYear} 年的档位。未单独设置年初时薪时，沿用上年末时薪。")
     SheetActions {
         GsButton("取消", onClick = { vm.closeSheet() }, modifier = Modifier.weight(1f), style = BtnStyle.Line)
         GsButton(
@@ -1070,9 +1049,17 @@ private fun RatesSheet(vm: AppViewModel) {
 
 // ======================= 发薪 / 扣款 =======================
 
+private fun defaultEntryDateForYear(year: Int): String {
+    val today = LocalDate.now()
+    if (year == today.year) return today.toString()
+    val day = minOf(today.dayOfMonth, java.time.YearMonth.of(year, today.monthValue).lengthOfMonth())
+    return Engine.ds(year, today.monthValue, day)
+}
+
 @Composable
 private fun PaySheet(vm: AppViewModel) {
-    var date by remember { mutableStateOf(todayStr()) }
+    val selYear = vm.calYear
+    var date by remember(selYear) { mutableStateOf(defaultEntryDateForYear(selYear)) }
     var amount by remember { mutableStateOf("") }
     val methods = listOf("微信", "支付宝", "银行卡", "现金")
     var methodIdx by remember { mutableIntStateOf(0) }
@@ -1109,7 +1096,8 @@ private fun PaySheet(vm: AppViewModel) {
 @Composable
 private fun DedSheet(vm: AppViewModel) {
     val kinds = listOf("借支", "餐费", "社保", "其它")
-    var date by remember { mutableStateOf(todayStr()) }
+    val selYear = vm.calYear
+    var date by remember(selYear) { mutableStateOf(defaultEntryDateForYear(selYear)) }
     var amount by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("借支") }
     var note by remember { mutableStateOf("") }
@@ -1365,112 +1353,18 @@ private fun CompactNumberInput(value: String, onChange: (String) -> Unit, modifi
 
 
 @Composable
-private fun NoteCardMorphOverlay(vm: AppViewModel, date: String) {
+fun InlineDayNoteEditor(vm: AppViewModel, date: String, modifier: Modifier = Modifier) {
     val c = gsColors
-    val density = LocalDensity.current
-    val src = vm.noteMorphRect!!
-    val dst = vm.noteCardRect!!
-    val visible = vm.sheet is Sheet.DayEdit
-    val progress = remember { Animatable(if (visible) 0f else 1f) }
-    var openedOnce by remember { mutableStateOf(false) }
-    LaunchedEffect(visible) {
-        if (visible) {
-            openedOnce = true
-            progress.animateTo(
-                1f,
-                spring(dampingRatio = 0.80f, stiffness = 320f, visibilityThreshold = 0.001f),
-            )
-        } else {
-            progress.animateTo(
-                0f,
-                spring(dampingRatio = 0.82f, stiffness = 340f, visibilityThreshold = 0.001f),
-            )
-            if (vm.sheet == null) {
-                vm.noteMorphRect = null
-            }
+    val draft = vm.homeNoteDraft?.takeIf { it.date == date } ?: return
+    val saveRequester = remember { BringIntoViewRequester() }
+    var noteFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(noteFocused) {
+        if (noteFocused) {
+            delay(220)
+            saveRequester.bringIntoView()
         }
     }
-    val p = progress.value.coerceIn(0f, 1f)
-    // Fluid flow: horizontal first then full rect; size/pos/radius interpolate.
-    // Start from capsule (src), expand to cover the whole Today card (dst).
-    val curLeft = src.left + (dst.left - src.left) * p
-    val curTop = src.top + (dst.top - src.top) * p
-    val curRight = src.right + (dst.right - src.right) * p
-    val curBottom = src.bottom + (dst.bottom - src.bottom) * p
-    val curW = curRight - curLeft
-    val curH = curBottom - curTop
-    val capsuleR = src.height * 0.5f
-    val cardR = with(density) { 20.dp.toPx() }
-    val curR = capsuleR + (cardR - capsuleR) * p
-
-    Box(Modifier.fillMaxSize()) {
-        // Subtle scrim only on the area outside expanded card.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = p * 0.55f }
-                .background(Color(0x3314110E))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = { if (p > 0.5f) vm.closeSheet() },
-                )
-        )
-        val curWDp = with(density) { curW.coerceAtLeast(1f).toDp() }
-        val curHDp = with(density) { curH.coerceAtLeast(1f).toDp() }
-        val curRDp = with(density) { curR.coerceAtLeast(0f).toDp() }
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(curLeft.roundToInt(), curTop.roundToInt()) }
-                .size(curWDp, curHDp)
-                .shadow(18.dp, RoundedCornerShape(curRDp), clip = false)
-                .clip(RoundedCornerShape(curRDp))
-                .background(c.surface)
-                .border(1.dp, c.cardBorder, RoundedCornerShape(curRDp))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                )
-        ) {
-            val contentAlpha = if (p > 0.6f) ((p - 0.6f) / 0.4f).coerceIn(0f, 1f) else 0f
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = contentAlpha }
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
-            ) {
-                CompactNoteCardContent(vm, date)
-            }
-        }
-    }
-    if (!visible && !openedOnce) {
-        // no-op
-    }
-}
-
-
-/** Compact note-card content shown inside the fluid-morphed Today card: back, 6 expense cells, note box, save. */
-@Composable
-private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
-    val c = gsColors
-    val data = vm.data
-    val ledger = remember(data) { Engine.viewOf(vm.work) }
-    val rec = remember(data, date) { ledger.days[date] }
-    var note by remember(data, date) { mutableStateOf(rec?.note ?: "") }
-    val costs = remember(data, date) {
-        mutableStateMapOf<String, String>().also { map ->
-            val src = Engine.costOf(ledger, date)
-            COST_NAMES.forEach { tag ->
-                val v = src[tag] ?: 0.0
-                map[tag] = if (v > 0) formatCost(v) else ""
-            }
-        }
-    }
-    val hours = remember(data, date) { Engine.sanitize(Engine.hoursOf(ledger, date)) }
-    Column(Modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().height(30.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1483,7 +1377,7 @@ private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { vm.closeSheet() },
+                        onClick = { vm.discardHomeNoteDraft() },
                     )
                     .padding(horizontal = 9.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
@@ -1498,7 +1392,12 @@ private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
             COST_NAMES.chunked(2).forEach { pair ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     pair.forEach { tag ->
-                        CompactCostCell(tag, costs[tag] ?: "", { costs[tag] = it }, Modifier.weight(1f))
+                        CompactCostCell(
+                            tag,
+                            draft.costs[tag] ?: "",
+                            { value -> vm.updateHomeNoteDraft(date, costTag = tag, costValue = value) },
+                            Modifier.weight(1f),
+                        )
                     }
                     if (pair.size == 1) Spacer(Modifier.weight(1f))
                 }
@@ -1506,19 +1405,20 @@ private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
         }
         Spacer(Modifier.height(6.dp))
         BasicTextField(
-            value = note,
-            onValueChange = { note = it.take(200) },
+            value = draft.note,
+            onValueChange = { value -> vm.updateHomeNoteDraft(date, note = value.take(200)) },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(c.surface2)
+                .onFocusChanged { noteFocused = it.isFocused }
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             textStyle = TextStyle(color = c.fg, fontSize = 13.sp),
             cursorBrush = SolidColor(c.accent),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
-                    if (note.isEmpty()) {
+                    if (draft.note.isEmpty()) {
                         GsText("备注（可留空）", size = 12.5.sp, color = c.fgFaint)
                     }
                     inner()
@@ -1527,11 +1427,19 @@ private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
         )
         Spacer(Modifier.height(7.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewRequester(saveRequester),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GsText("只改备注与报销，工时保持不变", size = 10.5.sp, color = c.fgFaint, modifier = Modifier.weight(1f), maxLines = 1)
+            GsText(
+                "只改备注与报销，工时保持不变",
+                size = 10.5.sp,
+                color = c.fgFaint,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
             Box(
                 modifier = Modifier
                     .height(34.dp)
@@ -1540,14 +1448,7 @@ private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {
-                            val parsed = HashMap<String, Double>()
-                            for (tag in COST_NAMES) {
-                                val v = costs[tag]?.trim()?.toDoubleOrNull() ?: 0.0
-                                if (v.isFinite() && v > 0) parsed[tag] = v
-                            }
-                            vm.saveDay(date, hours, note, parsed)
-                        },
+                        onClick = { vm.saveHomeNoteDraft() },
                     )
                     .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center,
@@ -1557,7 +1458,6 @@ private fun CompactNoteCardContent(vm: AppViewModel, date: String) {
         }
     }
 }
-
 @Composable
 private fun CompactCostCell(tag: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = gsColors

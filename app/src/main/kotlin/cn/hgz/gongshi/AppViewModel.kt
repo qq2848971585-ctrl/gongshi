@@ -1,16 +1,15 @@
 package cn.hgz.gongshi
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import android.content.res.Configuration
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import cn.hgz.gongshi.data.GongshiDatabase
@@ -53,13 +52,57 @@ import org.json.JSONArray
 import java.io.File
 import java.time.LocalDate
 import java.time.Instant
+import java.util.Locale
 import kotlin.math.floor
 
-class AppData(val work: WorkState, val rev: Long = 0L)
+internal fun Job.updateHours(date: String, value: Double) {
+    val day = (days[date] ?: DayRecord()).copy(hours = Engine.sanitize(value), rawNumber = false)
+    if (dayHasRecord(day) || !day.tags.isNullOrEmpty()) days[date] = day else days.remove(date)
+}
+
+// A new revision is published on every edit, refresh, import and restore.
+class AppData(val work: WorkState, val rev: Long = 0L) {
+    val ledger by lazy { Engine.viewOf(work) }
+    val annual by lazy { Engine.yearStats(ledger, work.profile.year) }
+    val insights by lazy { Engine.insights(ledger, work.profile.year) }
+    val recordYears by lazy { ledgerRecordYears(ledger) }
+}
+
+internal class GoalTracker {
+    private var previous: Pair<String, Boolean>? = null
+    private var pending: String? = null
+
+    fun observe(state: Pair<String, Boolean>?) {
+        if (state?.second != true || state.first != previous?.first) pending = null
+        else if (previous?.second == false) pending = state.first
+        previous = state
+    }
+
+    fun consume(): Boolean {
+        if (pending == null) return false
+        pending = null
+        return true
+    }
+}
 
 data class ToastMsg(val text: String, val id: Long = System.nanoTime())
 
 data class RippleSpec(val id: Long, val color: Color, val x: Float = 0.5f, val y: Float = 0.5f)
+
+data class HomeNoteDraft(
+    val date: String,
+    val note: String,
+    val costs: Map<String, String>,
+)
+
+internal fun parseHomeNoteCosts(values: Map<String, String>): Map<String, Double> {
+    val parsed = LinkedHashMap<String, Double>()
+    for (tag in COST_NAMES) {
+        val value = values[tag]?.trim()?.toDoubleOrNull() ?: 0.0
+        if (value.isFinite() && value > 0.0) parsed[tag] = value
+    }
+    return parsed
+}
 
 data class ConfirmRequest(
     val title: String,
@@ -85,12 +128,87 @@ sealed interface Sheet {
     data object Privacy : Sheet
     data object Permissions : Sheet
     data object Filing : Sheet
-    data class MonthDetail(val month: Int) : Sheet
 }
 
 @Stable
 class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("gongshi_settings", Context.MODE_PRIVATE)
+    private val folderStore = FolderStore(application)
+    var folder by mutableStateOf(folderStore.root)
+        private set
+    var backupDays by mutableIntStateOf(folderStore.interval)
+        private set
+    var offerFolder by mutableStateOf(!prefs.getBoolean("askedFolder", false))
+        private set
+    var folderStatus by mutableStateOf("")
+        private set
+
+    fun disconnectFolder() {
+        syncTask?.cancel()
+        scope.launch {
+            withContext(Dispatchers.IO) { folderStore.disconnect() }
+            folder = null
+            folderStatus = ""
+        }
+    }
+
+    fun dismissFolderOffer() {
+        offerFolder = false
+        prefs.edit().putBoolean("askedFolder", true).apply()
+    }
+
+    fun changeBackupDays(days: Int) {
+        if (days !in backupIntervals) return
+        prefs.edit().putInt("interval", days).apply()
+        backupDays = days
+        syncFolder()
+    }
+
+    fun chooseFolder(tree: Uri) {
+        scope.launch {
+            val (base, existing) = runCatching { withContext(Dispatchers.IO) { folderStore.prepare(tree) } }
+                .getOrElse { showToast("无法读取或创建工时文件夹，请重新选择"); return@launch }
+            fun activate(restore: WorkState? = null) {
+                scope.launch {
+                    val ok = withContext(Dispatchers.IO) { runCatching { folderStore.connect(base) }.isSuccess }
+                    if (!ok) { showToast("无法保留授权，请重新选择本机目录"); return@launch }
+                    folder = base
+                    if (restore != null) {
+                        data = AppData(restore, ++rev)
+                        selectYearAfterImport()
+                        resetGoalCelebrationTracking()
+                        commit()
+                    } else syncFolder()
+                }
+            }
+            if (existing == null) activate()
+            else if (folder == base) {
+                askConfirm("重新授权", "将使用本机最新账本更新此目录的工时数据.json。请确认已保留需要的旧文件。", "重新授权") { activate() }
+            }
+            else {
+                val saved = runCatching { Backup.parseBackup(existing) }.getOrElse {
+                    showToast("已有账本无法读取，已停止同步以保护原文件"); return@launch
+                }
+                askConfirm("发现已有账本", "文件夹中有 ${dataWeight(saved)} 条记录。恢复会替换本机全部成员和年份。取消将保留两边数据，不连接此目录。", "恢复并连接", true) {
+                    activate(saved)
+                }
+            }
+        }
+    }
+
+    private var syncTask: CoroutineJob? = null
+    fun syncFolder() {
+        if (folder == null || !loaded || !privacyAccepted || migrationRequired) return
+        syncTask?.cancel()
+        syncTask = scope.launch {
+            delay(350)
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { folderStore.sync({ kotlinx.coroutines.runBlocking { repository.exportJson() } }) }.isSuccess
+            }
+            folderStatus = if (ok) "账本已同步" else "同步失败，请检查空间或重新授权。本机账本仍可用。"
+        }
+    }
+
     private val repository = LedgerRepository(GongshiDatabase.get(application))
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val saveMutex = Mutex()
@@ -120,58 +238,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var page by mutableIntStateOf(0)
     var sheet by mutableStateOf<Sheet?>(null)
-    /** Source capsule bounds in window coordinates for the fluid note-morph transition. */
-    var noteMorphRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
-    var noteCardRect by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
+    var homeNoteDraft by mutableStateOf<HomeNoteDraft?>(null)
+        private set
     var confirm by mutableStateOf<ConfirmRequest?>(null)
     var toast by mutableStateOf<ToastMsg?>(null)
         private set
     var ripple by mutableStateOf<RippleSpec?>(null)
         private set
-    /** Incremented when a month goal transitions from not-done to done (or data changes to a done state). */
-    var goalCelebrateId by mutableIntStateOf(0)
-        private set
+    private val goals = GoalTracker()
+    private var celebrationSequence = 0
     var goalCelebrateVisibleId by mutableIntStateOf(0)
         private set
-    /** Last goal key and its completion state (in-memory): confetti plays on a not-done -> done transition. */
-    private var prevGoalKey: String? = null
-    private var prevGoalDone: Boolean = false
-    private var pendingCelebrateKey: String? = null
-    private var pendingCelebrateMember: String? = null
 
-    /** Called by the home page when it is visible and the goal is complete. Plays confetti once per transition. */
-    fun consumeGoalCelebration(memberId: String, key: String) {
-        if (pendingCelebrateKey == key && pendingCelebrateMember == memberId + "|" + key) {
-            pendingCelebrateKey = null
-            pendingCelebrateMember = null
-            val newId = goalCelebrateId + 1
-            goalCelebrateId = newId
-            goalCelebrateVisibleId = newId
-            scope.launch {
-                delay(4800)
-                if (goalCelebrateVisibleId == newId) goalCelebrateVisibleId = 0
-            }
-        }
+    fun consumeGoalCelebration() {
+        if (goals.consume()) goalCelebrateVisibleId = ++celebrationSequence
     }
 
-    /** Whether a freshly completed goal is waiting for the home page; UI observes this and shows confetti. */
-    val hasGoalCelebrationReady: Boolean get() = pendingCelebrateKey != null
-
-    /** True when a celebration was triggered and has not yet been consumed by the home page. */
-    val hasPendingGoalCelebration: Boolean get() = pendingCelebrateKey != null
-
-    /** Returns the pending key for the home page, or null if the current goal is not complete / already handled. */
-    private fun pendingKeyForCurrentState(key: String, done: Boolean): String? {
-        if (!done) return null
-        if (pendingCelebrateKey == key) return key
-        return null
+    fun finishCelebration(id: Int) {
+        if (goalCelebrateVisibleId == id) goalCelebrateVisibleId = 0
     }
 
     // Home
     var chartOpen by mutableStateOf(false)
 
-    // Calendar
-    var calYear by mutableIntStateOf(LocalDate.now().year)
+    // Calendar / global selected year (single source: work.profile.year)
+    val calYear: Int get() = work.profile.year
     var calMonth by mutableIntStateOf(LocalDate.now().monthValue)
     var calMode by mutableStateOf("cal")
     var filter by mutableStateOf("all")
@@ -195,26 +286,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     null
                 }
             }
+            val today = LocalDate.now()
             val st = loadedState ?: defaultState()
+            // Cold launch always opens the current natural year.
+            st.profile.year = today.year
             if (st.meta.accent != null && st.meta.accent in ACCENT_IDS && prefs.getString("accent", null) == null) {
                 accent = st.meta.accent!!
             }
             data = AppData(st, ++rev)
-            calYear = LocalDate.now().year
-            calMonth = LocalDate.now().monthValue
+            calMonth = today.monthValue
+            calSelecting = false
+            selectedDates = emptySet()
+            selVal = ""
+            homeNoteDraft = null
             lastCommittedState = st.deepCopy()
             lastHasData = dataWeight(st) > 0
             migrationRequired = LegacyMigration.needsMigration(appCtx)
             // Baseline the goal state after loading so an already-complete goal on cold start doesn't fire confetti.
-            currentGoalState()?.let { st ->
-                prevGoalKey = st.first
-                prevGoalDone = st.second
-            }
+            checkGoalCelebration()
             loaded = true
             if (loadedState == null) {
                 val snapshot = st.deepCopy()
                 scope.launch(Dispatchers.IO) {
-                    saveMutex.withLock { runCatching { repository.saveState(snapshot) } }
+                    saveMutex.withLock { runCatching { repository.saveState(snapshot) }.onSuccess { scope.launch { syncFolder() } } }
                 }
             }
             onMainReady()
@@ -253,7 +347,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     if (prev != null && prevHasData) {
                         runCatching { backupFile.writeText(Backup.export(prev)) }
                     }
-                    runCatching { repository.saveState(frozen) }
+                    runCatching { repository.saveState(frozen) }.onSuccess { scope.launch { syncFolder() } }.onFailure { scope.launch { showToast("本机保存失败，请立即导出 JSON") } }
                 }
             }
         }
@@ -273,50 +367,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val y = LocalDate.now().year
         val m = LocalDate.now().monthValue
         if (g.month.isNotEmpty() && g.month != "$y-${Engine.pad(m)}") return null
-        val ledger = Engine.viewOf(w)
-        val ms = Engine.monthStats(ledger, y, m)
+        val ms = Engine.monthStats(data.ledger, y, m)
         val cur = if (g.type == "money") ms.cents / 100.0 else ms.hours
         val done = cur / g.value >= 1f
-        val key = "${member.id}|${g.type}|${y}-${Engine.pad(m)}|${g.month}"
+        val key = "${member.id}|${w.meta.activeJob}|${g.type}|${y}-${Engine.pad(m)}|${g.month}"
         return key to done
     }
 
-    private fun checkGoalCelebration() {
-        val st = currentGoalState()
-        if (st == null) {
-            prevGoalKey = null
-            prevGoalDone = false
-            pendingCelebrateKey = null
-            pendingCelebrateMember = null
-            return
-        }
-        val (key, done) = st
-        val becameDone = done && prevGoalKey == key && !prevGoalDone
-        if (becameDone) {
-            pendingCelebrateKey = key
-            pendingCelebrateMember = key
-        } else if (!done) {
-            pendingCelebrateKey = null
-            pendingCelebrateMember = null
-        }
-        prevGoalKey = key
-        prevGoalDone = done
-    }
+    private fun checkGoalCelebration() = goals.observe(currentGoalState())
 
-    /** Returns true when a pending celebration exists for the current home page state; marks it as armed. */
-    fun isGoalCelebrationPending(key: String): Boolean = pendingCelebrateKey == key
-
-    /** Returns the pending celebration key (or null) for the current state. */
-    val goalCelebrateKey: String? get() {
-        val st = currentGoalState() ?: return null
-        return pendingKeyForCurrentState(st.first, st.second)
-    }
-
-    fun resetGoalCelebrationTracking() {
-        prevGoalKey = null
-        prevGoalDone = false
-        pendingCelebrateKey = null
-        pendingCelebrateMember = null
+    private fun resetGoalCelebrationTracking() {
+        goals.observe(null)
+        goalCelebrateVisibleId = 0
     }
 
     fun refresh() {
@@ -350,21 +412,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun systemDarkNow(): Boolean =
         getApplication<Application>().resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
-
-    private fun animateRipple(targetBg: Color, apply: () -> Unit) {
-        if (ripple != null) {
-            apply()
-            return
-        }
-        val id = System.nanoTime()
-        ripple = RippleSpec(id, targetBg)
-        scope.launch {
-            delay(400)
-            apply()
-            delay(300)
-            if (ripple?.id == id) ripple = null
-        }
-    }
 
     fun setAccent(id: String, ox: Float = 0.5f, oy: Float = 0.5f) {
         if (id !in ACCENT_IDS || id == accent) return
@@ -487,14 +534,52 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun switchCalMode(mode: String) { calMode = mode }
     fun switchFilter(f: String) { filter = f }
 
+    fun switchYear(year: Int) {
+        if (year !in 1970..2200) return
+        if (year == work.profile.year) return
+        selectedDates = emptySet()
+        calSelecting = false
+        selVal = ""
+        homeNoteDraft = null
+        work.profile.year = year
+        data = AppData(work, ++rev)
+    }
+
     fun calPrev() {
         selectedDates = emptySet()
-        if (calMonth <= 1) { calMonth = 12; calYear -= 1 } else calMonth -= 1
+        if (calMonth <= 1) {
+            val ny = work.profile.year - 1
+            if (ny >= 1970) { calMonth = 12; switchYear(ny) }
+        } else calMonth -= 1
     }
 
     fun calNext() {
         selectedDates = emptySet()
-        if (calMonth >= 12) { calMonth = 1; calYear += 1 } else calMonth += 1
+        if (calMonth >= 12) {
+            val ny = work.profile.year + 1
+            if (ny <= 2200) { calMonth = 1; switchYear(ny) }
+        } else calMonth += 1
+    }
+
+    private fun normalizeActiveYearAfterDataChange() {
+        val current = LocalDate.now().year
+        val y = work.profile.year
+        val next = normalizedSelectedYear(Engine.viewOf(work), y, current)
+        if (next == y) return
+        work.profile.year = next
+        calSelecting = false
+        selectedDates = emptySet()
+        selVal = ""
+        homeNoteDraft = null
+    }
+
+    private fun selectYearAfterImport(now: LocalDate = LocalDate.now()) {
+        work.profile.year = preferredYearAfterImport(Engine.viewOf(work), now.year)
+        calMonth = now.monthValue
+        calSelecting = false
+        selectedDates = emptySet()
+        selVal = ""
+        homeNoteDraft = null
     }
 
     fun toggleSelecting() {
@@ -538,27 +623,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!ensureWritable()) return
         val job = Engine.activeJob(work) ?: return
         val t = Engine.today()
-        val cur = job.days[t]
-        val v = Engine.sanitize(h)
-        if (v <= 0.0 && cur?.note.isNullOrEmpty()) {
-            job.days.remove(t)
-        } else {
-            job.days[t] = DayRecord(hours = v, note = cur?.note ?: "")
-        }
+        job.updateHours(t, h)
         commit()
     }
 
     fun saveHoursOnly(date: String, h: Double) {
         if (!ensureWritable()) return
         val job = Engine.activeJob(work) ?: return
-        val cur = job.days[date]
         val v = Engine.sanitize(h)
-        if (v <= 0.0) {
-            if (cur?.note.isNullOrEmpty()) job.days.remove(date)
-            else job.days[date] = DayRecord(hours = 0.0, note = cur!!.note)
-        } else {
-            job.days[date] = DayRecord(hours = v, note = cur?.note ?: "")
-        }
+        job.updateHours(date, v)
+        normalizeActiveYearAfterDataChange()
         commit()
         val md = date.substring(5).replace('-', '/')
         showToast("$md 记 ${Engine.hoursShort(v)} h")
@@ -579,16 +653,62 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             job.days[date] = DayRecord(hours = h, note = n, costs = if (cs.isEmpty()) null else cs)
         }
+        normalizeActiveYearAfterDataChange()
         commit()
         sheet = null
         val md = date.substring(5)
         showToast("已保存 $md · ${Engine.hoursShort(h)} h")
     }
 
+    fun beginHomeNoteDraft(date: String) {
+        if (homeNoteDraft?.date == date) return
+        val ledger = Engine.viewOf(work)
+        val rec = ledger.days[date]
+        val src = Engine.costOf(ledger, date)
+        val costs = LinkedHashMap<String, String>()
+        for (tag in COST_NAMES) {
+            val value = src[tag] ?: 0.0
+            costs[tag] = if (value > 0.0) formatNoteCost(value) else ""
+        }
+        homeNoteDraft = HomeNoteDraft(date, rec?.note ?: "", costs)
+    }
+
+    fun updateHomeNoteDraft(date: String, note: String? = null, costTag: String? = null, costValue: String? = null) {
+        val draft = homeNoteDraft?.takeIf { it.date == date } ?: return
+        val costs = if (costTag != null && costValue != null) {
+            draft.costs.toMutableMap().also { it[costTag] = costValue }
+        } else {
+            draft.costs
+        }
+        homeNoteDraft = draft.copy(note = note ?: draft.note, costs = costs)
+    }
+
+    fun discardHomeNoteDraft() {
+        homeNoteDraft = null
+    }
+
+    fun saveHomeNoteDraft() {
+        val draft = homeNoteDraft ?: return
+        val parsed = parseHomeNoteCosts(draft.costs)
+        val hours = Engine.hoursOf(Engine.viewOf(work), draft.date)
+        saveDay(draft.date, hours, draft.note, parsed)
+        homeNoteDraft = null
+    }
+
+    private fun formatNoteCost(value: Double): String {
+        val rounded = floor(value * 100.0 + 0.5) / 100.0
+        return if (kotlin.math.abs(rounded - kotlin.math.round(rounded)) < 1e-9) {
+            kotlin.math.round(rounded).toLong().toString()
+        } else {
+            String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+        }
+    }
+
     fun deleteDay(date: String) {
         if (!ensureWritable()) return
         val job = Engine.activeJob(work) ?: return
         job.days.remove(date)
+        normalizeActiveYearAfterDataChange()
         commit()
         sheet = null
         showToast("已删除")
@@ -609,36 +729,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showToast("工时要在 0–24 之间")
             return
         }
-        for (k in dates) {
-            val cur = job.days[k]
-            if (v <= 0.0) {
-                if (!cur?.note.isNullOrEmpty()) job.days[k] = DayRecord(hours = 0.0, note = cur!!.note)
-                else job.days.remove(k)
-            } else {
-                job.days[k] = DayRecord(hours = v, note = cur?.note ?: "")
-            }
-        }
+        for (k in dates) job.updateHours(k, v)
         calSelecting = false
         selectedDates = emptySet()
         selVal = ""
+        normalizeActiveYearAfterDataChange()
         commit()
         showToast("已填入 ${dates.size} 天 · ${Engine.hours(v)} h")
     }
 
     // ---------------- profile / goal ----------------
 
-    fun updateProfile(nameRaw: String, yearRaw: String) {
+    fun updateProfile(nameRaw: String) {
         val name = nameRaw.trim().ifEmpty { "我" }.take(20)
         work.activeMember()?.let { it.name = name }
-        val yy = yearRaw.trim().toIntOrNull()
-        if (yy != null && yy in 1970..2200) {
-            work.profile.year = yy
-            calYear = yy
-            if (calMonth !in 1..12) calMonth = 1
-        }
         commit()
         sheet = null
-        showToast("已保存：$name · ${work.profile.year} 年")
+        showToast("已保存：$name")
     }
 
     fun saveGoal(type: String, value: Double, onlyThisMonth: Boolean) {
@@ -664,6 +771,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val m = work.members.firstOrNull { it.id == id } ?: return
         work.meta.activeMember = id
         work.meta.activeJob = m.jobs.firstOrNull()?.id ?: ""
+        normalizeActiveYearAfterDataChange()
         commit()
         sheet = null
         showToast("已切到「${m.name}」")
@@ -688,6 +796,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         work.members.add(m)
         work.meta.activeMember = id
         work.meta.activeJob = m.jobs[0].id
+        normalizeActiveYearAfterDataChange()
         commit()
         return id
     }
@@ -736,6 +845,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             work.meta.activeMember = first?.id
             work.meta.activeJob = first?.jobs?.firstOrNull()?.id
         }
+        normalizeActiveYearAfterDataChange()
         commit()
         sheet = null
         showToast("已删除「$name」")
@@ -745,6 +855,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pickJob(id: String) {
         work.meta.activeJob = id
+        normalizeActiveYearAfterDataChange()
         commit()
         sheet = null
         showToast(if (id == "all") "全部单位（只读）" else "已切到「${Engine.activeJob(work)?.name ?: ""}」")
@@ -768,6 +879,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         )
         work.activeMember()?.jobs?.add(j)
         work.meta.activeJob = id
+        normalizeActiveYearAfterDataChange()
         commit()
         return id
     }
@@ -807,6 +919,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (list.none { it.id == work.meta.activeJob }) {
             work.meta.activeJob = list.firstOrNull()?.id
         }
+        normalizeActiveYearAfterDataChange()
         commit()
         sheet = null
         showToast("已删除「$name」")
@@ -821,9 +934,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val job = Engine.activeJob(work) ?: return
-        val prevFirst = job.rates.sortedWith(compareBy { it.effectiveFrom }).firstOrNull()?.effectiveFrom ?: ""
-        val anchor = if (prevFirst.isNotEmpty() && (dt.isEmpty() || prevFirst < dt)) prevFirst else "1970-01-01"
-        val list = arrayListOf(Rate(effectiveFrom = anchor, rate = base))
+        val y = work.profile.year
+        if (Engine.yearRates(job, y).size > 2) {
+            showToast("今年有多次调薪，请使用多档编辑")
+            return
+        }
+        if (dt.isNotEmpty() && (!dt.startsWith("$y-") || dt <= "$y-01-01")) {
+            showToast("请选择 $y 年内的调薪日，元旦生效请直接修改原时薪")
+            return
+        }
+        val list = arrayListOf(Rate("$y-01-01", base))
         if (nw != null && nw > 0 && dt.isNotEmpty()) {
             list.add(Rate(effectiveFrom = dt, rate = nw))
         } else if (nw != null && nw > 0 && dt.isEmpty()) {
@@ -833,8 +953,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             showToast("选了调薪日，还要填调薪后时薪")
             return
         }
-        job.rates.clear()
-        job.rates.addAll(list)
+        Engine.replaceYearRates(job, y, list)
         commit()
         if (nw != null && nw > 0 && dt.isNotEmpty()) {
             showToast("已设置：$dt 起按 ¥${"%.2f".format(nw)}，之前 ¥${"%.2f".format(base)}")
@@ -850,8 +969,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             .filter { it.first.isNotBlank() && it.second > 0 }
             .sortedWith(compareBy { it.first })
             .map { Rate(effectiveFrom = it.first.trim(), rate = it.second) }
-        job.rates.clear()
-        job.rates.addAll(clean)
+        val y = work.profile.year
+        if (clean.any { !it.effectiveFrom.startsWith("$y-") }) {
+            showToast("请只设置 $y 年内的时薪")
+            return
+        }
+        Engine.replaceYearRates(job, y, clean)
         commit()
         sheet = null
         showToast("时薪已更新，金额已重算")
@@ -864,6 +987,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val idx = list.indexOfFirst { it === target }.let { if (it >= 0) it else list.indexOfFirst { it.id != null && it.id == target.id } }
             if (idx >= 0) {
                 list.removeAt(idx)
+                normalizeActiveYearAfterDataChange()
                 commit()
                 showToast("已删除")
             }
@@ -877,6 +1001,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val idx = list.indexOfFirst { it === target }.let { if (it >= 0) it else list.indexOfFirst { it.id != null && it.id == target.id } }
             if (idx >= 0) {
                 list.removeAt(idx)
+                normalizeActiveYearAfterDataChange()
                 commit()
                 showToast("已删除，待发已恢复")
             }
@@ -896,19 +1021,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 notePresent = true,
             )
         )
+        normalizeActiveYearAfterDataChange()
         commit()
         sheet = null
         showToast("已记 ${Engine.money(floor(amount * 100.0 + 0.5))}")
-    }
-
-    fun confirmDeletePayout(id: String?) {
-        if (id == null) return
-        askConfirm("删除发薪记录", "删除这笔发薪记录？", confirmText = "删除", danger = true) {
-            if (!ensureWritable()) return@askConfirm
-            Engine.activeJob(work)?.payouts?.removeAll { it.id == id }
-            commit()
-            showToast("已删除")
-        }
     }
 
     fun addDeduction(date: String, amount: Double, kind: String, note: String) {
@@ -923,19 +1039,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 note = note,
             )
         )
+        normalizeActiveYearAfterDataChange()
         commit()
         sheet = null
         showToast("已记扣款 ${Engine.money(floor(amount * 100.0 + 0.5))}，待发相应减少")
-    }
-
-    fun confirmDeleteDeduction(id: String?) {
-        if (id == null) return
-        askConfirm("删除扣款记录", "删除这笔扣款记录？", confirmText = "删除", danger = true) {
-            if (!ensureWritable()) return@askConfirm
-            Engine.activeJob(work)?.deductions?.removeAll { it.id == id }
-            commit()
-            showToast("已删除，待发已恢复")
-        }
     }
 
     fun setRemind(enabled: Boolean, gapDays: Int) {
@@ -998,11 +1105,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val cur = job.days[date]
             val curH = cur?.hours ?: 0.0
             val v = Engine.sanitize(if (op == "set") h else curH + h)
-            if (v <= 0.0 && (cur?.note ?: "").isEmpty()) job.days.remove(date)
-            else job.days[date] = DayRecord(hours = v, note = cur?.note ?: "")
+            job.updateHours(date, v)
             n++
         }
         if (n > 0) {
+            normalizeActiveYearAfterDataChange()
             commit()
             showToast("已合并小部件里记的 $n 笔")
         }
@@ -1013,6 +1120,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!loaded || !privacyAccepted || migrationRequired) return
         applyPendingWidgetAdds()
         syncWidgetSnapshot()
+        syncFolder()
         try { RemindService.maybeNotify(appCtx) } catch (_: Throwable) {}
     }
 
@@ -1020,6 +1128,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (!loaded) return
         if (privacyAccepted && !migrationRequired) {
             applyPendingWidgetAdds()
+            syncFolder()
             scope.launch(Dispatchers.IO) {
                 runCatching { WidgetProvider.refreshAll(appCtx) }
             }
@@ -1063,8 +1172,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         val settings = LegacyMigration.resolveSettings(appCtx, text)
         applyMigrationSettings(settings)
-        calYear = work.profile.year
-        calMonth = LocalDate.now().monthValue
+        selectYearAfterImport()
         finishMigration()
         showToast(importResultMessage(res))
     }
@@ -1113,6 +1221,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     val got = XlsxReader.extract(wb)
                     if (!ensureWritable()) return@launch
                     val (nd, np) = Backup.applyXlsx(work, got, mode)
+                    selectYearAfterImport()
                     resetGoalCelebrationTracking()
                     commit()
                     showToast("从 Excel 读入 $nd 天 · $np 笔发薪")
@@ -1123,8 +1232,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 val text = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF")
                 try {
                     val res = Backup.importJson(work, text, mode)
-                    calYear = work.profile.year
-                    calMonth = LocalDate.now().monthValue
+                    selectYearAfterImport()
                     resetGoalCelebrationTracking()
                     commit()
                     showToast(importResultMessage(res))
@@ -1142,39 +1250,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }.isSuccess
     }
 
-    fun exportJsonTo(uri: Uri) {
+    fun exportFile(kind: String, name: String, uri: Uri? = null) {
         val state = work.deepCopy()
+        val base = folder
         scope.launch {
-            val text = withContext(Dispatchers.IO) { runCatching { Backup.export(state) }.getOrNull() }
-            if (text == null) { showToast("导出失败"); return@launch }
-            val ok = writeUri(uri, text.toByteArray(Charsets.UTF_8))
-            showToast(if (ok) "JSON 已导出" else "导出失败")
-        }
-    }
-
-    fun exportCsvTo(uri: Uri) {
-        val state = work.deepCopy()
-        scope.launch {
-            val text = withContext(Dispatchers.IO) { runCatching { Exporter.buildCsv(state) }.getOrNull() }
-            if (text == null) { showToast("导出失败"); return@launch }
-            val ok = writeUri(uri, text.toByteArray(Charsets.UTF_8))
-            showToast(if (ok) "CSV 已导出（Excel 可直接打开）" else "导出失败")
-        }
-    }
-
-    fun exportXlsxTo(uri: Uri) {
-        val state = snapshotOf(work)
-        scope.launch {
-            val bytes = withContext(Dispatchers.IO) {
-                runCatching {
-                    val tpl = appCtx.assets.open("template.xlsx").use { it.readBytes() }
-                    Exporter.buildTemplateXlsx(state, tpl)
-                }.getOrNull()
-            }
-            if (bytes == null) { showToast("导出失败"); return@launch }
-            val ok = writeUri(uri, bytes)
-            val kb = (bytes.size + 1023) / 1024
-            showToast(if (ok) "已导出 Excel（$kb KB，7 个工作表）" else "导出失败")
+            val ok = runCatching {
+                withContext(Dispatchers.IO) {
+                    val (category, mime, bytes) = when (kind) {
+                        "json" -> Triple("手动备份", "application/json", Backup.export(state).encodeToByteArray())
+                        "csv" -> Triple("CSV", "text/csv", Exporter.buildCsv(state).encodeToByteArray())
+                        "pdf" -> Triple("PDF", "application/pdf", cn.hgz.gongshi.print.PrintPdfRenderer.render(state))
+                        else -> Triple("Excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            Exporter.buildTemplateXlsx(state, appCtx.assets.open("template.xlsx").use { it.readBytes() }))
+                    }
+                    if (uri != null) check(writeUri(uri, bytes))
+                    else folderStore.export(checkNotNull(base), category, name, mime, bytes)
+                    category
+                }
+            }.getOrNull()
+            showToast(when {
+                ok == null -> "导出失败，请检查目录授权和存储空间"
+                uri != null -> "已导出 $ok"
+                else -> "已保存到 工时/$ok"
+            })
         }
     }
 
@@ -1205,11 +1303,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun performRestore(st: WorkState, raw: String, n: Int) {
         resetGoalCelebrationTracking()
+        val now = LocalDate.now()
+        st.profile.year = preferredYearAfterImport(Engine.viewOf(st), now.year)
         data = AppData(st, ++rev)
+        checkGoalCelebration()
         lastCommittedState = st.deepCopy()
         lastHasData = dataWeight(st) > 0
-        calYear = st.profile.year
-        calMonth = LocalDate.now().monthValue
+        calMonth = now.monthValue
+        calSelecting = false
+        selectedDates = emptySet()
+        selVal = ""
+        homeNoteDraft = null
         st.meta.accent?.let { a ->
             if (a in ACCENT_IDS) {
                 accent = a
@@ -1218,7 +1322,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         scope.launch {
             saveMutex.withLock {
-                withContext(Dispatchers.IO) { runCatching { repository.saveState(st) } }
+                withContext(Dispatchers.IO) { runCatching { repository.saveState(st) }.onSuccess { scope.launch { syncFolder() } } }
             }
         }
         syncWidgetSnapshot()
@@ -1227,11 +1331,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** 清除全部本地数据（含隐私同意记录、设置、自动备份和小部件缓存），旧 WebView 仅标记待下次冷启动清理。 */
     fun wipeAllLocalData() {
+        syncTask?.cancel()
+        folder = null
+        offerFolder = true
+        backupDays = 7
         scope.launch {
             withContext(Dispatchers.IO) {
                 saveMutex.withLock {
                     runCatching { repository.clearAll() }
                 }
+                folderStore.disconnect()
                 runCatching { if (backupFile.exists()) backupFile.delete() }
                 val hadLegacy = LegacyMigration.hasLegacyData(appCtx)
                 prefs.edit().clear().apply()
@@ -1253,7 +1362,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             confirm = null
             page = 0
             chartOpen = false
-            calYear = LocalDate.now().year
             calMonth = LocalDate.now().monthValue
             calMode = "cal"
             filter = "all"
@@ -1276,7 +1384,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val route = pendingRoute ?: return
         pendingRoute = null
         when (route) {
-            "add" -> { page = 0; sheet = Sheet.Keypad(Engine.today()) }
+            "add" -> {
+                page = 0
+                switchYear(LocalDate.now().year)
+                sheet = Sheet.Keypad(Engine.today())
+            }
             "wage" -> page = 3
             "cal" -> page = 1
             "stat" -> page = 2
@@ -1292,6 +1404,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             j.payouts.clear()
             j.deductions.clear()
         }
+        normalizeActiveYearAfterDataChange()
         commit()
         showToast("已清空")
     }

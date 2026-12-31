@@ -242,7 +242,11 @@ object XlsxReader {
         out.found.add("工时记录")
 
         val name = ws.get(2, 3)
-        val year = jsParseInt(ws.get(2, 7))
+        var year = jsParseInt(ws.get(2, 7))
+        if (year == null || year !in 1900..2200) {
+            val title = ws.get(1, 1)
+            year = Regex("""(19\d{2}|20\d{2}|21\d{2})\s*年""").find(title)?.groupValues?.get(1)?.toIntOrNull()
+        }
         if (name.isNotEmpty()) out.profileName = name.trim()
         if (year != null && year > 1900 && year < 2200) out.profileYear = year
 

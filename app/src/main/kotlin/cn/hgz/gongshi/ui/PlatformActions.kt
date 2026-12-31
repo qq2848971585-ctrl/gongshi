@@ -14,6 +14,8 @@ import cn.hgz.gongshi.engine.WorkState
 import cn.hgz.gongshi.print.PrintPdfRenderer
 
 object PlatformActions {
+    const val UPDATE_URL = "https://github.com/qq2848971585-ctrl/gongshi"
+
     /** Opens the Android print framework; the system dialog can print or save as PDF. */
     fun printYear(context: Context, state: WorkState): String? {
         val pm = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager

@@ -25,7 +25,7 @@ object Exporter {
         val view = Engine.exportViewOf(state)
         val name = state.activeMemberName()
         val ys = Engine.yearStats(view, y)
-        val rsort = view.rates.sortedWith { a, b -> if (a.effectiveFrom < b.effectiveFrom) -1 else 1 }
+        val rsort = Engine.yearRates(view, y)
         val base = if (rsort.isNotEmpty()) rsort[0].rate else 0.0
         val last = if (rsort.size > 1) rsort.last() else null
 
@@ -148,7 +148,7 @@ object Exporter {
         s4.add(row(T("发薪记录　$y 年", 1)))
         s4.add(ArrayList())
         s4.add(row(H("序号"), H("发薪日期"), H("金额(元)"), H("方式"), H("说明")))
-        val pays = view.payouts.sortedWith { a, b -> if (a.date < b.date) -1 else 1 }
+        val pays = view.payouts.filter { it.date.startsWith("$y-") }.sortedWith { a, b -> if (a.date < b.date) -1 else 1 }
         var paidTotal = 0.0
         pays.forEachIndexed { idx, p ->
             val m = p.amount
@@ -235,11 +235,13 @@ object Exporter {
 
     /** CSV text (BOM included), matching 5.25 exportCSV. */
     fun buildCsv(state: WorkState, fileNameToday: String = Engine.today()): String {
+        val y = state.profile.year
         val view = Engine.exportViewOf(state)
         val lines = ArrayList<String>()
         lines.add("日期,星期,工时,时薪,工资,发薪,备注")
         val keys = view.days.keys.filter { k ->
-            Engine.hoursOf(view, k) > 0 || !(view.days[k]?.note ?: "").isEmpty()
+            k.startsWith("$y-") &&
+                (Engine.hoursOf(view, k) > 0 || !(view.days[k]?.note ?: "").isEmpty())
         }.sorted()
         for (k in keys) {
             val e = view.days[k]
@@ -293,7 +295,7 @@ object Exporter {
     // ---------------- template.xlsx payload ----------------
 
     private fun payloadOf(v: Ledger, y: Int, name: String): JsonValue.Obj {
-        val rs = v.rates.sortedWith { a, b -> if (a.effectiveFrom < b.effectiveFrom) -1 else 1 }
+        val rs = Engine.yearRates(v, y)
         val days = JsonValue.Obj()
         val notes = JsonValue.Obj()
         val costs = JsonValue.Obj()

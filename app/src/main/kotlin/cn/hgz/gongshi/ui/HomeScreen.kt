@@ -1,6 +1,9 @@
 package cn.hgz.gongshi.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +12,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,16 +31,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -58,9 +60,9 @@ fun HomeScreen(vm: AppViewModel) {
     val m = now.monthValue
     val inYear = now.year == y
     val ym = if (inYear) m else 12
-    val ledger = remember(data) { Engine.viewOf(w) }
-    val ms = remember(data, y, ym) { Engine.monthStats(ledger, y, ym) }
-    val ys = remember(data, y) { Engine.yearStats(ledger, y) }
+    val ledger = data.ledger
+    val ms = data.annual.months[ym - 1]
+    val ys = data.annual
     val t = remember(now) { Engine.today(now) }
     val th = remember(data, t) { Engine.hoursOf(ledger, t) }
     val rate = remember(data, t) { Engine.rateFor(ledger, t) }
@@ -73,13 +75,14 @@ fun HomeScreen(vm: AppViewModel) {
     val simpleAnim = LocalAnimMode.current == AnimMode.Simple
     val goalDone = gp?.done == true
     val pageActive = LocalPageActive.current
+    val editingNote = vm.homeNoteDraft?.date == t
+    val noteSwitchDuration = if (simpleAnim) 120 else 260
+    BackHandler(enabled = editingNote && pageActive) { vm.discardHomeNoteDraft() }
     val riseTrigger = LocalRiseTrigger.current
     val goalReady = goalDone && pageActive && riseTrigger == 2 && !simpleAnim
     val ringPulse = remember { Animatable(1f) }
     LaunchedEffect(goalReady, data, gp?.raw) {
         if (goalReady) {
-            val key = vm.goalCelebrateKey
-            if (key != null) vm.consumeGoalCelebration(member?.id ?: "", key)
             ringPulse.snapTo(1f)
             ringPulse.animateTo(1.06f, tween(400, easing = FastOutSlowInEasing))
             ringPulse.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
@@ -90,8 +93,7 @@ fun HomeScreen(vm: AppViewModel) {
     // Whatever the animation mode, reaching a new goal on the visible home page must always celebrate.
     LaunchedEffect(goalDone, pageActive, riseTrigger, data, gp?.raw) {
         if (goalDone && pageActive && riseTrigger == 2) {
-            val ck = vm.goalCelebrateKey
-            if (ck != null) vm.consumeGoalCelebration(member?.id ?: "", ck)
+            vm.consumeGoalCelebration()
         }
     }
     val stageScale by animateFloatAsState(
@@ -241,7 +243,7 @@ fun HomeScreen(vm: AppViewModel) {
                             modifier = Modifier.padding(top = 14.dp),
                         )
                     }
-                    if (f.ok) {
+                    if (f.ok && inYear) {
                         GsText(
                             "按当前节奏，月底约 ${Engine.hours(f.attendH)} h",
                             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -251,172 +253,210 @@ fun HomeScreen(vm: AppViewModel) {
                         )
                     }
                 }
-
-                // ---- 今天 ----
-                GsCard(
-                    staggerIndex = 2,
-                    modifier = Modifier.onGloballyPositioned { vm.noteCardRect = it.boundsInWindow() },
-                ) {
-                    CardHeader("今天 · ${d.second} 月 ${d.third} 日 ${Engine.weekdayCN(t)}") {
-                        FluidMorphNoteButtonV2(
-                            expanded = vm.sheet is Sheet.DayEdit && (vm.sheet as Sheet.DayEdit).date == t,
-                            onBounds = { vm.noteMorphRect = it },
-                            onClick = { vm.sheet = Sheet.DayEdit(t) },
-                        ) {
-                            GsText("备注", size = 12.5.sp, color = c.accentInk, weight = FontWeight.SemiBold)
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 88.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(c.surface2)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { vm.sheet = Sheet.Keypad(t) },
-                            )
-                    ) {
-                        Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            verticalAlignment = Alignment.Bottom,
-                        ) {
-                            if (th > 0) {
-                                GsText(
-                                    Engine.hoursShort(th),
-                                    size = 48.sp,
-                                    color = c.fg,
-                                    weight = FontWeight(690),
-                                    letterSpacing = (-1.8).sp,
-                                    lineHeight = 50.sp,
-                                    num = true,
-                                )
-                                GsText(
-                                    "h",
-                                    modifier = Modifier.padding(start = 6.dp, bottom = 10.dp),
-                                    size = 17.sp,
-                                    color = c.fgDim,
-                                    weight = FontWeight.SemiBold,
-                                )
-                            } else {
-                                GsText(
-                                    "输入工时",
-                                    size = 22.sp,
-                                    color = c.fgFaint,
-                                    weight = FontWeight.Medium,
-                                )
-                            }
-                        }
-                        Box(
+                if (inYear) {
+                    // ---- 今天 ----
+                    GsCard(staggerIndex = 2) {
+                        AnimatedContent(
+                            targetState = editingNote,
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(12.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(c.accentSoft)
-                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                .fillMaxWidth()
+                                .animateContentSize(tween(noteSwitchDuration, easing = FastOutSlowInEasing)),
+                            transitionSpec = {
+                                fadeIn(tween(noteSwitchDuration, easing = FastOutSlowInEasing)) togetherWith
+                                    fadeOut(tween(if (simpleAnim) 80 else 160, easing = FastOutSlowInEasing))
+                            },
+                            contentAlignment = Alignment.TopStart,
+                            label = "todayNoteCard",
+                        ) { editing ->
+                            if (editing) {
+                                InlineDayNoteEditor(vm, t)
+                            } else {
+                                Column(Modifier.fillMaxWidth()) {
+                                    CardHeader("今天 · ${d.second} 月 ${d.third} 日 ${Engine.weekdayCN(t)}") {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(c.accentSoft)
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = { vm.beginHomeNoteDraft(t) },
+                                                )
+                                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            GsText("备注", size = 12.5.sp, color = c.accentInk, weight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 88.dp)
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(c.surface2)
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                                onClick = { vm.sheet = Sheet.Keypad(t) },
+                                            )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.align(Alignment.Center),
+                                            verticalAlignment = Alignment.Bottom,
+                                        ) {
+                                            if (th > 0) {
+                                                GsText(
+                                                    Engine.hoursShort(th),
+                                                    size = 48.sp,
+                                                    color = c.fg,
+                                                    weight = FontWeight(690),
+                                                    letterSpacing = (-1.8).sp,
+                                                    lineHeight = 50.sp,
+                                                    num = true,
+                                                )
+                                                GsText(
+                                                    "h",
+                                                    modifier = Modifier.padding(start = 6.dp, bottom = 10.dp),
+                                                    size = 17.sp,
+                                                    color = c.fgDim,
+                                                    weight = FontWeight.SemiBold,
+                                                )
+                                            } else {
+                                                GsText(
+                                                    "输入工时",
+                                                    size = 22.sp,
+                                                    color = c.fgFaint,
+                                                    weight = FontWeight.Medium,
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(12.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(c.accentSoft)
+                                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        ) {
+                                            GsText(
+                                                if (th > 0) "改" else "输入",
+                                                size = 11.sp,
+                                                color = c.accentInk,
+                                                weight = FontWeight.SemiBold,
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    ) {
+                                        listOf(7, 8, 9, 10, 11, 12).forEach { q ->
+                                            val on = kotlin.math.abs(th - q) < 1e-9
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 42.dp)
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(if (on) c.accentSoft else c.surface2)
+                                                    .clickable(
+                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        indication = null,
+                                                        onClick = { vm.setTodayHours(q.toDouble()) },
+                                                    ),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                GsText(
+                                                    q.toString(),
+                                                    size = 13.5.sp,
+                                                    color = if (on) c.accentInk else c.fgDim,
+                                                    weight = FontWeight.SemiBold,
+                                                    num = true,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Hint("可带小数（如 7.5），改完立刻入账")
+                                    Row2(modifier = Modifier.padding(top = 14.dp)) {
+                                        Column(Modifier.weight(1f)) {
+                                            MoneyTile(
+                                                label = "今日工资",
+                                                cents = wage,
+                                                suffix = "@" + Engine.moneyPlain(round(rate * 100)),
+                                                highlight = true,
+                                            )
+                                        }
+                                        Column(Modifier.weight(1f)) {
+                                            MoneyTile(label = "本月应得", cents = ms.cents)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // ---- 最近 7 天 ----
+                    GsCard(staggerIndex = 3) {
+                        CardHeader("最近 7 天")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            GsText(
-                                if (th > 0) "改" else "输入",
-                                size = 11.sp,
-                                color = c.accentInk,
-                                weight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        listOf(7, 8, 9, 10, 11, 12).forEach { q ->
-                            val on = kotlin.math.abs(th - q) < 1e-9
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 42.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(if (on) c.accentSoft else c.surface2)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { vm.setTodayHours(q.toDouble()) },
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                GsText(
-                                    q.toString(),
-                                    size = 13.5.sp,
-                                    color = if (on) c.accentInk else c.fgDim,
-                                    weight = FontWeight.SemiBold,
-                                    num = true,
-                                )
-                            }
-                        }
-                    }
-                    Hint("可带小数（如 7.5），改完立刻入账")
-                    Row2(modifier = Modifier.padding(top = 14.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            MoneyTile(
-                                label = "今日工资",
-                                cents = wage,
-                                suffix = "@" + Engine.moneyPlain(round(rate * 100)),
-                                highlight = true,
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            MoneyTile(label = "本月应得", cents = ms.cents)
-                        }
-                    }
-                }
-
-                // ---- 最近 7 天 ----
-                GsCard(staggerIndex = 3) {
-                    CardHeader("最近 7 天")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        for (i in 6 downTo 0) {
-                            val dd = now.minusDays(i.toLong())
-                            val k = Engine.ds(dd.year, dd.monthValue, dd.dayOfMonth)
-                            val h = Engine.hoursOf(ledger, k)
-                            val wd = "日一二三四五六"[dd.dayOfWeek.value % 7].toString()
-                            val on = h > 0
-                            val isToday = k == t
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(if (on) c.accentSoft else c.surface2)
-                                    .then(if (isToday) Modifier.border(2.dp, c.accent, RoundedCornerShape(11.dp)) else Modifier)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { vm.sheet = Sheet.DayEdit(k) },
+                            for (i in 6 downTo 0) {
+                                val dd = now.minusDays(i.toLong())
+                                val k = Engine.ds(dd.year, dd.monthValue, dd.dayOfMonth)
+                                val h = Engine.hoursOf(ledger, k)
+                                val wd = "日一二三四五六"[dd.dayOfWeek.value % 7].toString()
+                                val on = h > 0
+                                val isToday = k == t
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(if (on) c.accentSoft else c.surface2)
+                                        .then(if (isToday) Modifier.border(2.dp, c.accent, RoundedCornerShape(11.dp)) else Modifier)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = { vm.sheet = Sheet.DayEdit(k) },
+                                        )
+                                        .padding(top = 9.dp, bottom = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    GsText(wd, size = 10.5.sp, color = c.fgFaint)
+                                    GsText(
+                                        dd.dayOfMonth.toString(),
+                                        modifier = Modifier.padding(top = 1.dp),
+                                        size = 11.5.sp,
+                                        color = c.fgDim,
                                     )
-                                    .padding(top = 9.dp, bottom = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                GsText(wd, size = 10.5.sp, color = c.fgFaint)
-                                GsText(
-                                    dd.dayOfMonth.toString(),
-                                    modifier = Modifier.padding(top = 1.dp),
-                                    size = 11.5.sp,
-                                    color = c.fgDim,
-                                )
-                                GsText(
-                                    if (on) Engine.hoursShort(h) else "·",
-                                    modifier = Modifier.padding(top = 3.dp),
-                                    size = 13.sp,
-                                    color = if (on) c.accentInk else c.fg,
-                                    weight = FontWeight.SemiBold,
-                                    num = true,
-                                )
+                                    GsText(
+                                        if (on) Engine.hoursShort(h) else "·",
+                                        modifier = Modifier.padding(top = 3.dp),
+                                        size = 13.sp,
+                                        color = if (on) c.accentInk else c.fg,
+                                        weight = FontWeight.SemiBold,
+                                        num = true,
+                                    )
+                                }
                             }
                         }
                     }
+                } else {
+                    // 查看历史年份时隐藏今天与最近 7 天，避免跨年误记
+                    GsCard(staggerIndex = 2) {
+                        CardHeader("正在查看 $y 年")
+                        GsText(
+                            "历史年份不显示今天和最近 7 天，避免把当前日期的记录和这一年混在一起。",
+                            size = 12.5.sp,
+                            color = c.fgDim,
+                            lineHeight = 19.sp,
+                        )
+                        GsButton(
+                            "回到 ${now.year} 年",
+                            onClick = { vm.switchYear(now.year) },
+                            modifier = Modifier.padding(top = 14.dp),
+                        )
+                    }
                 }
-
                 // ---- 年度概览 ----
                 GsCard(staggerIndex = 4) {
                     CardHeader("年度概览")

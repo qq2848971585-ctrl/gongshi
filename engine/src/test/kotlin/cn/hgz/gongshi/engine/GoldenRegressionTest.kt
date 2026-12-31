@@ -177,7 +177,7 @@ class GoldenRegressionTest {
         // template payload + output all view
         val payloadAll = Exporter.templatePayload(st)
         compareJson("$name/template-payload-all", payloadAll, text("/golden/out/$name/template-payload-all.json"))
-        val tplAll = TemplateXlsx.buildFrom(template, payloadAll)
+        val tplAll = TemplateXlsx.buildFrom(template, payloadAll, 11)
         compareZipHash("$name/template-all.xlsx", tplAll, "/golden/xlsx/$name-template-all.json")
 
         st.meta.activeJob = prev
@@ -189,7 +189,7 @@ class GoldenRegressionTest {
         // template payload + output active
         val payload = Exporter.templatePayload(st)
         compareJson("$name/template-payload", payload, text("/golden/out/$name/template-payload.json"))
-        val tplBytes = TemplateXlsx.buildFrom(template, payload)
+        val tplBytes = TemplateXlsx.buildFrom(template, payload, 11)
         compareZipHash("$name/template.xlsx", tplBytes, "/golden/xlsx/$name-template.json")
 
         if (name == "v3-main") {
@@ -329,7 +329,7 @@ class GoldenRegressionTest {
     @Test
     fun xlsxImportRoundTripFromOwnExportMatches525Golden() {
         val st = fixture("v3-main")
-        val tpl = TemplateXlsx.buildFrom(template, Exporter.templatePayload(st))
+        val tpl = TemplateXlsx.buildFrom(template, Exporter.templatePayload(st), 11)
         val wb = XlsxReader.parseWorkbook(tpl)
         val extracted = XlsxReader.extract(wb)
         compareJson(
